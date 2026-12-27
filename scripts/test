@@ -1,0 +1,47 @@
+#!/bin/bash
+# Runs every test on one simulator and says how many passed, and on what.
+# The simulator starts while the app builds, and stays on for the next run.
+# The full logs are in build/.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+simulator="${SIMULATOR:-iPhone 17}"
+result=build/test.xcresult
+
+fail() {
+    grep -hE 'error:|✘|Test Case .* failed|\*\* .* FAILED|^limit:' "$2" | sort -u | head -40 >&2 || tail -20 "$2" >&2
+    echo "make test failed: $1. Full log: $2" >&2
+    exit 1
+}
+
+id="$(scripts/simulator-id "$simulator")"
+mkdir -p build
+rm -rf "$result"
+common=(
+    -project App/Signet.xcodeproj
+    -scheme Signet
+    -destination "platform=iOS Simulator,id=$id"
+    -derivedDataPath build/DerivedData
+)
+
+scripts/limit "${BOOT_LIMIT:-600}" xcrun simctl bootstatus "$id" -b >build/boot.log 2>&1 &
+boot=$!
+built=0
+scripts/limit "${BUILD_LIMIT:-600}" xcodebuild build-for-testing "${common[@]}" >build/build.log 2>&1 || built=$?
+booted=0
+wait "$boot" || booted=$?
+[ "$built" -eq 0 ] || fail "the build stopped with $built" build/build.log
+[ "$booted" -eq 0 ] || fail "the simulator did not start ($booted)" build/boot.log
+
+scripts/limit "${TEST_LIMIT:-600}" xcodebuild test-without-building "${common[@]}" \
+    -resultBundlePath "$result" \
+    -parallel-testing-enabled NO \
+    -collect-test-diagnostics never \
+    >build/test.log 2>&1 || fail "a test failed or never ended" build/test.log
+
+scripts/limit 60 xcrun xcresulttool get test-results summary --path "$result" --compact 2>build/summary.log |
+    jq -er '
+        if .result == "Passed" and .passedTests > 0 and .failedTests == 0 and .skippedTests == 0
+        then "\(.passedTests) \(if .passedTests == 1 then "test" else "tests" end) passed on \(.devicesAndConfigurations[0].device | "\(.deviceName) simulator, iOS \(.osVersion)")"
+        else error("result \(.result): \(.passedTests) passed, \(.failedTests) failed, \(.skippedTests) skipped")
+        end' 2>>build/summary.log || fail "$(tail -n 1 build/summary.log)" build/test.log
