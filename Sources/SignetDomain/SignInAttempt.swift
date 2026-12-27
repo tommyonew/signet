@@ -27,10 +27,11 @@ package struct SignInAttempt: Sendable, Hidden {
 
     /// The code in an answer, if the answer belongs to this sign-in.
     package func code(from answer: URL) throws(SignInError) -> String {
-        guard let parts = URLComponents(url: answer, resolvingAgainstBaseURL: false),
-              parts.scheme?.lowercased() == callback.scheme?.lowercased(),
-              parts.host == callback.host, parts.port == callback.port, parts.path == callback.path,
-              let fields = Form.read(parts.percentEncodedQuery ?? "") else { throw .unreadableAnswer }
+        guard var address = URLComponents(url: answer, resolvingAgainstBaseURL: false),
+              let fields = Form.read(address.percentEncodedQuery ?? "") else { throw .unreadableAnswer }
+        address.percentEncodedQuery = nil
+        address.scheme = address.scheme?.lowercased()
+        guard address == callback else { throw .unreadableAnswer }
         // The state comes first. Nothing else in the answer counts before it is clear whose answer it is.
         guard fields["state"] == values.state else { throw .answerFromAnotherSignIn }
         guard fields["error"] == nil else { throw .refusedByServer }

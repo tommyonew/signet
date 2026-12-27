@@ -26,8 +26,10 @@ public struct SignInSettings: Sendable, Equatable {
 
     /// The callback address, if it has a scheme of its own and leaves room for the answer.
     var callbackParts: URLComponents? {
-        guard let parts = URLComponents(string: callback), let scheme = parts.scheme?.lowercased(),
+        guard var parts = URLComponents(string: callback), let scheme = parts.scheme?.lowercased(),
               scheme != "http", scheme != "https", parts.query == nil, parts.fragment == nil else { return nil }
+        // Upper and lower case mean the same in a scheme, and nowhere else in the address.
+        parts.scheme = scheme
         return parts
     }
 }
