@@ -8,5 +8,21 @@ public struct Arguments: Sendable, Equatable {
 
     public static let usage = "usage: signet-server [--port <number>] [--certs <folder>] [--lan]"
 
-    public init?(_ words: [String]) { nil }
+    public init?(_ words: [String]) {
+        var words = words[...]
+        while let word = words.popFirst() {
+            switch word {
+            case "--lan":
+                reach = .localNetwork
+            case "--port":
+                guard let number = words.popFirst().flatMap({ UInt16($0) }) else { return nil }
+                port = number
+            case "--certs":
+                guard let folder = words.popFirst() else { return nil }
+                self.folder = folder
+            default:
+                return nil
+            }
+        }
+    }
 }
