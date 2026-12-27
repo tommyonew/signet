@@ -12,7 +12,8 @@ struct IDTokenTests {
         try #require(keys.count == 1)
         let key = keys[0]
         #expect(key["kty"] == "EC" && key["crv"] == "P-256" && key["alg"] == "ES256" && key["use"] == "sig")
-        #expect(key["d"] == nil)
+        let showsThePrivatePart = key["d"] != nil
+        #expect(!showsThePrivatePart)
         let x = try #require(decoded(key["x"] ?? "")), y = try #require(decoded(key["y"] ?? ""))
         return (try #require(key["kid"]), try P256.Signing.PublicKey(rawRepresentation: x + y))
     }
@@ -20,17 +21,19 @@ struct IDTokenTests {
     @Test("is signed by the published key and says who signed in, where and when")
     func claims() async throws {
         let app = TestApp()
-        let token = try #require(try await json(app.redeem(app.code()))["id_token"] as? String)
-        let parts = token.split(separator: ".", omittingEmptySubsequences: false)
-        try #require(parts.count == 3)
+        let token = try await json(app.redeem(app.code()))["id_token"] as? String
+        let parts = (token ?? "").split(separator: ".", omittingEmptySubsequences: false)
+        let count = parts.count
+        try #require(count == 3)
 
         let (id, key) = try await publicKey(of: app.server)
         let header = try #require(JSONSerialization.jsonObject(with: decoded(parts[0]) ?? Data()) as? [String: String])
         #expect(header == ["alg": "ES256", "kid": id, "typ": "JWT"])
 
         let signature = try P256.Signing.ECDSASignature(rawRepresentation: decoded(parts[2]) ?? Data())
-        #expect(key.isValidSignature(signature, for: Data("\(parts[0]).\(parts[1])".utf8)))
-        #expect(!key.isValidSignature(signature, for: Data("\(parts[0]).\(parts[1])x".utf8)))
+        let isSigned = key.isValidSignature(signature, for: Data("\(parts[0]).\(parts[1])".utf8))
+        let isSignedWhenChanged = key.isValidSignature(signature, for: Data("\(parts[0]).\(parts[1])x".utf8))
+        #expect(isSigned && !isSignedWhenChanged)
 
         let claims = try #require(JSONSerialization.jsonObject(with: decoded(parts[1]) ?? Data()) as? [String: Any])
         #expect(claims["iss"] as? String == "https://localhost:8443")
@@ -55,11 +58,12 @@ struct IDTokenTests {
         for _ in 0..<20 {
             let answer = try await json(app.redeem(app.code()))
             for name in ["access_token", "refresh_token"] {
-                let token = try #require(answer[name] as? String)
-                #expect(decoded(token)?.count == 32)
+                let token = answer[name] as? String ?? "", size = decoded(token)?.count
+                #expect(size == 32)
                 seen.insert(token)
             }
         }
-        #expect(seen.count == 40)
+        let different = seen.count
+        #expect(different == 40)
     }
 }

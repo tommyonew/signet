@@ -14,9 +14,12 @@ struct SignInPageTests {
         let answer = try await app.signIn(on: page)
         #expect(answer.status == 303)
         let values = try callback(answer)
-        #expect(values["state"] == "a b&c=d/ë")
-        #expect(values["code"]?.isEmpty == false)
-        #expect(values["error"] == nil)
+        let state = values["state"]
+        #expect(state == "a b&c=d/ë")
+        let hasCode = values["code"]?.isEmpty == false
+        #expect(hasCode)
+        let error = values["error"]
+        #expect(error == nil)
     }
 
     @Test("gives no code for a wrong name or password", arguments: [
@@ -27,7 +30,7 @@ struct SignInPageTests {
         let page = await app.openPage()
         let answer = try await app.signIn(on: page, user: user, password: password)
         #expect(answer.status == 401)
-        #expect(answer.headers["Location"] == nil)
+        #expect(!answer.leavesThePage)
         // The control: the same page still takes the right password.
         #expect(try await app.signIn(on: page).status == 303)
     }
@@ -54,7 +57,7 @@ struct SignInPageTests {
     func unknownAddress(change: [String: String?]) async {
         let answer = await TestApp().openPage(changing: change)
         #expect(answer.status == 400)
-        #expect(answer.headers["Location"] == nil)
+        #expect(!answer.leavesThePage)
     }
 
     @Test("refuses a question that misses a protection", arguments: [
@@ -71,16 +74,18 @@ struct SignInPageTests {
         let answer = await TestApp().openPage(changing: change)
         #expect(answer.status == 303)
         let values = try callback(answer)
-        #expect(values["error"]?.isEmpty == false)
-        #expect(values["state"] == "state-1")
-        #expect(values["code"] == nil)
+        let hasCode = values["code"] != nil, error = values["error"] ?? "", state = values["state"]
+        #expect(!error.isEmpty)
+        #expect(state == "state-1")
+        #expect(!hasCode)
     }
 
     @Test("refuses a question without a state")
     func missingState() async throws {
         let answer = await TestApp().openPage(changing: ["state": nil])
         #expect(answer.status == 303)
-        #expect(try callback(answer)["error"] == "invalid_request")
+        let error = try callback(answer)["error"]
+        #expect(error == "invalid_request")
     }
 
     @Test("shows nothing that came from outside")
@@ -91,7 +96,8 @@ struct SignInPageTests {
         let refused = try await app.signIn(on: page, user: "<i>z</i>")
         for body in [page.body, refused.body] {
             let html = String(decoding: body, as: UTF8.self)
-            for text in ["<script", "<b>y", "<i>z"] { #expect(!html.contains(text)) }
+            let found = ["<script", "<b>y", "<i>z"].filter { html.contains($0) }
+            #expect(found.isEmpty)
         }
         #expect(page.headers["Content-Security-Policy"]?.hasPrefix("default-src 'none'") == true)
     }
@@ -110,7 +116,7 @@ struct SignInPageTests {
         let query = form(TestApp.question) + "&state=state-2"
         let answer = await TestApp().server.respond(to: HTTPRequest(method: "GET", path: "/authorize", query: query))
         #expect(answer.status == 400)
-        #expect(answer.headers["Location"] == nil)
+        #expect(!answer.leavesThePage)
     }
 
     @Test("is the only thing at its address", arguments: [

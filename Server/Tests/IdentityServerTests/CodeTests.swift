@@ -19,35 +19,39 @@ struct CodeTests {
         for verifier in wrong {
             let answer = try await app.redeem(app.code(), changing: ["code_verifier": verifier])
             #expect(answer.status == 400)
-            #expect(try Set(json(answer).keys) == ["error"])
+            #expect(try names(answer) == ["error"])
         }
 
         // The control: the same steps with the right verifier do get tokens.
         let answer = try await app.redeem(app.code())
         #expect(answer.status == 200)
         let tokens = try json(answer)
-        #expect(tokens["access_token"] is String)
-        #expect(tokens["refresh_token"] is String)
-        #expect(tokens["id_token"] is String)
-        #expect(tokens["token_type"] as? String == "Bearer")
+        let texts = tokens.filter { $0.value is String }.keys.sorted()
+        #expect(texts == ["access_token", "id_token", "refresh_token", "token_type"])
+        let type = tokens["token_type"] as? String
+        #expect(type == "Bearer")
     }
 
     @Test("works once")
     func once() async throws {
         let app = TestApp()
         let code = try await app.code()
-        #expect(await app.redeem(code).status == 200)
+        let first = await app.redeem(code)
+        #expect(first.status == 200)
         let second = await app.redeem(code)
         #expect(second.status == 400)
-        #expect(try json(second)["error"] as? String == "invalid_grant")
+        let error = try json(second)["error"] as? String
+        #expect(error == "invalid_grant")
     }
 
     @Test("is spent by a wrong attempt")
     func spent() async throws {
         let app = TestApp()
         let code = try await app.code()
-        #expect(await app.redeem(code, changing: ["code_verifier": TestApp.challenge]).status == 400)
-        #expect(await app.redeem(code).status == 400)
+        let wrong = await app.redeem(code, changing: ["code_verifier": TestApp.challenge])
+        #expect(wrong.status == 400)
+        let right = await app.redeem(code)
+        #expect(right.status == 400)
     }
 
     @Test("lasts 60 seconds")
@@ -55,11 +59,13 @@ struct CodeTests {
         let app = TestApp()
         let early = try await app.code()
         app.clock.advance(by: 59)
-        #expect(await app.redeem(early).status == 200)
+        let inTime = await app.redeem(early)
+        #expect(inTime.status == 200)
 
         let late = try await app.code()
         app.clock.advance(by: 60)
-        #expect(await app.redeem(late).status == 400)
+        let tooLate = await app.redeem(late)
+        #expect(tooLate.status == 400)
     }
 
     @Test("belongs to one app and one callback address", arguments: [
@@ -74,7 +80,7 @@ struct CodeTests {
         let app = TestApp()
         let answer = try await app.redeem(app.code(), changing: change)
         #expect(answer.status == 400)
-        #expect(try Set(json(answer).keys) == ["error"])
+        #expect(try names(answer) == ["error"])
     }
 
     @Test("must exist")

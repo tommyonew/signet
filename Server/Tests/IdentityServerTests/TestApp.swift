@@ -56,7 +56,8 @@ struct TestApp {
 
     func code() async throws -> String {
         let answer = try await signIn(on: openPage())
-        return try #require(callback(answer)["code"])
+        let code = try callback(answer)["code"]
+        return try #require(code)
     }
 
     /// Asks for tokens. A nil value leaves that parameter out.
@@ -73,12 +74,25 @@ struct TestApp {
     }
 }
 
+// A failed check prints the values it compared. Codes and tokens must never be among them, so a response
+// describes itself by its status, and checks compare plain facts instead of the secret texts.
+
+extension HTTPResponse: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    public var description: String { "response \(status)" }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror { Mirror(self, children: ["status": status]) }
+
+    var leavesThePage: Bool { headers["Location"] != nil }
+}
+
 /// The parameters of the address that an answer sends the browser to.
 func callback(_ response: HTTPResponse) throws -> [String: String] {
-    let address = try #require(response.headers["Location"])
-    let parts = try #require(URLComponents(string: address))
-    #expect(address.hasPrefix("io.github.tommyonew.signet:/callback?"))
-    return Dictionary((parts.queryItems ?? []).map { ($0.name, $0.value ?? "") }) { first, _ in first }
+    try #require(response.leavesThePage)
+    let address = response.headers["Location"] ?? ""
+    let isTheApp = address.hasPrefix("io.github.tommyonew.signet:/callback?")
+    #expect(isTheApp)
+    let items = URLComponents(string: address)?.queryItems ?? []
+    return Dictionary(items.map { ($0.name, $0.value ?? "") }) { first, _ in first }
 }
 
 func form(_ values: [String: String]) -> String {
@@ -89,7 +103,13 @@ func form(_ values: [String: String]) -> String {
 }
 
 func json(_ response: HTTPResponse) throws -> [String: Any] {
-    try #require(JSONSerialization.jsonObject(with: response.body) as? [String: Any])
+    let object = try JSONSerialization.jsonObject(with: response.body) as? [String: Any]
+    return try #require(object)
+}
+
+/// The names in a JSON answer, without the values.
+func names(_ response: HTTPResponse) throws -> [String] {
+    try json(response).keys.sorted()
 }
 
 /// Decodes Base64 with the URL alphabet and no padding.
