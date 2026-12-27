@@ -31,11 +31,12 @@ struct HTTPReaderTests {
     @Test("refuses what it can’t read safely", arguments: [
         ("nonsense\r\nHost: a\r\n\r\n", 400),
         ("GET /a /b HTTP/1.1\r\nHost: a\r\n\r\n", 400),
+        ("GET / HTTP/1.1 more\r\nHost: a\r\n\r\n", 400),
         (" / HTTP/1.1\r\nHost: a\r\n\r\n", 400),
         ("GET http://localhost/ HTTP/1.1\r\nHost: a\r\n\r\n", 400),
         ("GET / FTP/1.1\r\nHost: a\r\n\r\n", 400),
         ("GET / HTTP/1.0\r\nHost: a\r\n\r\n", 505),
-        ("GET / HTTP/1.1\r\nHost: a\r\nno colon\r\n\r\n", 400),
+        ("GET / HTTP/1.1\r\nHost: a\r\nnocolon\r\n\r\n", 400),
         ("GET / HTTP/1.1\r\nHost: a\r\n: no name\r\n\r\n", 400),
         ("GET / HTTP/1.1\r\nHost: a\r\nHost : a\r\n\r\n", 400),
         ("GET / HTTP/1.1\r\nHost: a\r\n folded: a\r\n\r\n", 400),

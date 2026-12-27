@@ -46,6 +46,12 @@ struct HTTPSTests {
         return URLSession(configuration: settings, delegate: Truster(authority: authority), delegateQueue: nil)
     }
 
+    /// Asks one question. The answer comes back as its status, because a failed check would print all its headers.
+    private func ask(_ session: URLSession, _ question: URLRequest) async throws -> (body: Data, status: Int?) {
+        let (body, answer) = try await session.data(for: question)
+        return (body, (answer as? HTTPURLResponse)?.statusCode)
+    }
+
     private func address(_ port: UInt16, _ path: String, scheme: String = "https") throws -> URL {
         try #require(URL(string: "\(scheme)://localhost:\(port)\(path)"))
     }
@@ -72,21 +78,21 @@ struct HTTPSTests {
         defer { listener.stop() }
         let session = session(trusting: try Certificates.read("ca.pem"))
 
-        let (body, keys) = try await session.data(from: address(port, "/keys"))
-        #expect((keys as? HTTPURLResponse)?.statusCode == 200)
+        let (body, keys) = try await ask(session, URLRequest(url: address(port, "/keys")))
+        #expect(keys == 200)
         let hasTheKey = String(decoding: body, as: UTF8.self).contains("ES256")
         #expect(hasTheKey)
 
         var question = URLRequest(url: try address(port, "/token"))
         question.httpMethod = "POST"
         question.httpBody = Data("grant_type=authorization_code&code=secret-code&code_verifier=secret-verifier".utf8)
-        let (_, token) = try await session.data(for: question)
-        #expect((token as? HTTPURLResponse)?.statusCode == 400)
+        let (_, token) = try await ask(session, question)
+        #expect(token == 400)
 
-        let (_, page) = try await session.data(from: address(port, "/authorize?state=secret-state"))
-        #expect((page as? HTTPURLResponse)?.statusCode == 400)
-        let (_, other) = try await session.data(from: address(port, "/secret-path"))
-        #expect((other as? HTTPURLResponse)?.statusCode == 404)
+        let (_, page) = try await ask(session, URLRequest(url: address(port, "/authorize?state=secret-state")))
+        #expect(page == 400)
+        let (_, other) = try await ask(session, URLRequest(url: address(port, "/secret-path")))
+        #expect(other == 404)
 
         #expect(lines.withLock { $0 } == ["GET /keys 200", "POST /token 400", "GET /authorize 400", "GET (unknown address) 404"])
     }
@@ -116,8 +122,8 @@ struct HTTPSTests {
             _ = try await session(trusting: authority, newestTLS: .TLSv12).data(from: address(port, "/keys"))
         }
         // The control: the same client gets an answer with TLS 1.3.
-        let (_, answer) = try await session(trusting: authority).data(from: address(port, "/keys"))
-        #expect((answer as? HTTPURLResponse)?.statusCode == 200)
+        let (_, answer) = try await ask(session(trusting: authority), URLRequest(url: address(port, "/keys")))
+        #expect(answer == 200)
     }
 
     @Test("hangs up on a client that says nothing")
