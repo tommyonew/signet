@@ -51,10 +51,10 @@ wait "$server" || served=$?
 
 passed="$(sed -nE 's/.*Test run with ([1-9][0-9]*) tests? .*passed.*/\1/p' build/server.log)"
 [ -n "$passed" ] || fail "no server test ran" build/server.log
-# The line above counts tests that were switched off as passed.
-if grep -qE '^[^[:alnum:]]+(Test|Suite) .* skipped' build/server.log; then
-    grep -E '^[^[:alnum:]]+(Test|Suite) .* skipped' build/server.log >&2
-    fail "a server test was skipped" build/server.log
+# The line above also counts tests that were switched off, cancelled or allowed to fail.
+unproven='^[^[:alnum:]]+(Test|Suite) .* (skipped|was cancelled|recorded a known issue)'
+if grep -E "$unproven" build/server.log >&2; then
+    fail "a server test was skipped, cancelled or allowed to fail" build/server.log
 fi
 echo "$passed server tests passed on this Mac, macOS $(sw_vers -productVersion)"
 

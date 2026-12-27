@@ -9,6 +9,11 @@ cd "$(dirname "$0")/.."
 ssl() { scripts/limit 30 /usr/bin/openssl "$@" 2>>build/setup.log; }
 
 mkdir -p build
+# One run at a time. The lock ends with this process, even when it is killed.
+exec 9>build/setup.lock
+/usr/bin/lockf -s -t 120 9 || { echo "make setup failed: another run has held build/setup.lock for two minutes" >&2; exit 1; }
+# So a folder that is here now belongs to a run that was killed, and it may hold keys.
+rm -rf build/setup.??????
 : >build/setup.log
 if [ -s certs/server.p12 ] && [ -s certs/passphrase ] && [ -s certs/ca.pem ] &&
     ssl x509 -in certs/server.pem -noout -checkend $((14 * 86400)) >/dev/null &&
@@ -17,8 +22,6 @@ if [ -s certs/server.p12 ] && [ -s certs/passphrase ] && [ -s certs/ca.pem ] &&
     exit 0
 fi
 
-# An earlier run that was killed may have left its keys behind.
-rm -rf build/setup.??????
 new="$(mktemp -d build/setup.XXXXXX)"
 trap 'rm -rf "$new"' EXIT
 trap 'echo "make setup failed. See build/setup.log" >&2' ERR
