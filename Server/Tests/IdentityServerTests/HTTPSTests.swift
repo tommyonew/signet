@@ -40,7 +40,7 @@ final class Truster: NSObject, URLSessionDelegate, Sendable {
 struct HTTPSTests {
     private func session(trusting authority: Data?) -> URLSession {
         let settings = URLSessionConfiguration.ephemeral
-        settings.timeoutIntervalForRequest = 10
+        settings.timeoutIntervalForRequest = 5
         return URLSession(configuration: settings, delegate: Truster(authority: authority), delegateQueue: nil)
     }
 
@@ -99,9 +99,19 @@ struct HTTPSTests {
             try await session(trusting: nil).data(from: address(port, "/keys"))
         }
         #expect(error?.code == .serverCertificateUntrusted)
-        await #expect(throws: URLError.self) {
+    }
+
+    @Test("hangs up at once on a client that doesn’t use TLS")
+    func plain() async throws {
+        let listener = try HTTPSListener(
+            server: IdentityServer(), identity: TLSIdentity(folder: Certificates.folder), port: 0, log: { _ in })
+        let port = try await listener.start()
+        defer { listener.stop() }
+
+        let error = await #expect(throws: URLError.self) {
             try await session(trusting: nil).data(from: address(port, "/keys", scheme: "http"))
         }
+        #expect(error?.code == .networkConnectionLost)
     }
 
     @Test("listens on 127.0.0.1 only, unless the flag opens it")
