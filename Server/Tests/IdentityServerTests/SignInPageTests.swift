@@ -1,0 +1,113 @@
+import Foundation
+import Testing
+import IdentityServer
+
+@Suite("The sign-in page")
+struct SignInPageTests {
+    @Test("returns to the app with a code and the same state")
+    func signIn() async throws {
+        let app = TestApp()
+        let page = await app.openPage(changing: ["state": "a b&c=d/ë"])
+        #expect(page.status == 200)
+        #expect(page.headers["Content-Type"] == "text/html; charset=utf-8")
+        let answer = try await app.signIn(on: page)
+        #expect(answer.status == 303)
+        let values = try callback(answer)
+        #expect(values["state"] == "a b&c=d/ë")
+        #expect(values["code"]?.isEmpty == false)
+        #expect(values["error"] == nil)
+    }
+
+    @Test("gives no code for a wrong name or password", arguments: [
+        ("ayu", "made-up-2"), ("ayu", ""), ("nobody", "made-up-1"), ("", ""),
+    ])
+    func wrongPassword(user: String, password: String) async throws {
+        let app = TestApp()
+        let page = await app.openPage()
+        let answer = try await app.signIn(on: page, user: user, password: password)
+        #expect(answer.status == 401)
+        #expect(answer.headers["Location"] == nil)
+        // The control: the same page still takes the right password.
+        #expect(try await app.signIn(on: page).status == 303)
+    }
+
+    @Test("can be used once, and for ten minutes")
+    func ticket() async throws {
+        let app = TestApp()
+        let page = await app.openPage()
+        #expect(try await app.signIn(on: page).status == 303)
+        #expect(try await app.signIn(on: page).status == 400)
+
+        let old = await app.openPage()
+        app.clock.advance(by: 600)
+        #expect(try await app.signIn(on: old).status == 400)
+    }
+
+    @Test("never sends anyone to an unknown address", arguments: [
+        ["redirect_uri": "https://example.com/callback"],
+        ["redirect_uri": "io.github.tommyonew.signet:/callback/more"],
+        ["redirect_uri": nil],
+        ["client_id": "another-app"],
+        ["client_id": nil],
+    ] as [[String: String?]])
+    func unknownAddress(change: [String: String?]) async {
+        let answer = await TestApp().openPage(changing: change)
+        #expect(answer.status == 400)
+        #expect(answer.headers["Location"] == nil)
+    }
+
+    @Test("refuses a question that misses a protection", arguments: [
+        ["code_challenge": nil],
+        ["code_challenge": "too-short"],
+        ["code_challenge_method": nil],
+        ["code_challenge_method": "plain"],
+        ["nonce": nil],
+        ["nonce": ""],
+        ["response_type": "token"],
+        ["scope": "profile"],
+    ] as [[String: String?]])
+    func missingProtection(change: [String: String?]) async throws {
+        let answer = await TestApp().openPage(changing: change)
+        #expect(answer.status == 303)
+        let values = try callback(answer)
+        #expect(values["error"]?.isEmpty == false)
+        #expect(values["state"] == "state-1")
+        #expect(values["code"] == nil)
+    }
+
+    @Test("refuses a question without a state")
+    func missingState() async throws {
+        let answer = await TestApp().openPage(changing: ["state": nil])
+        #expect(answer.status == 303)
+        #expect(try callback(answer)["error"] == "invalid_request")
+    }
+
+    @Test("shows nothing that came from outside")
+    func injection() async throws {
+        let app = TestApp()
+        let page = await app.openPage(changing: ["state": "<script>x</script>", "nonce": "<b>y</b>"])
+        #expect(page.status == 200)
+        let refused = try await app.signIn(on: page, user: "<i>z</i>")
+        for body in [page.body, refused.body] {
+            let html = String(decoding: body, as: UTF8.self)
+            for text in ["<script", "<b>y", "<i>z"] { #expect(!html.contains(text)) }
+        }
+        #expect(page.headers["Content-Security-Policy"]?.hasPrefix("default-src 'none'") == true)
+    }
+
+    @Test("refuses a parameter that appears twice")
+    func twice() async {
+        let query = form(TestApp.question) + "&state=state-2"
+        let answer = await TestApp().server.respond(to: HTTPRequest(method: "GET", path: "/authorize", query: query))
+        #expect(answer.status == 400)
+        #expect(answer.headers["Location"] == nil)
+    }
+
+    @Test("is the only thing at its address", arguments: [
+        ("PUT", "/authorize", 405), ("GET", "/token", 405), ("POST", "/keys", 405), ("GET", "/", 404), ("GET", "/authorize/", 404),
+    ])
+    func otherAddresses(method: String, path: String, status: Int) async {
+        let answer = await TestApp().server.respond(to: HTTPRequest(method: method, path: path))
+        #expect(answer.status == status)
+    }
+}
