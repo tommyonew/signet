@@ -117,10 +117,24 @@ struct SignInAttemptTests {
         "io.github.tommyonew.signet://host/callback?code=code-1&state=state-1",
         "io.github.tommyonew.other:/callback?code=code-1&state=state-1",
         "https://localhost/callback?code=code-1&state=state-1",
+        "io.github.tommyonew.signet:/callback?code=code-1&state=state-1#more",
     ])
     func unreadable(text: String) throws {
         let attempt = try attempt(), answer = try answer(text)
         #expect(throws: SignInError.unreadableAnswer) { _ = try attempt.code(from: answer) }
+    }
+
+    @Test("compares the whole callback address", arguments: [
+        ("signet-test://app:80/callback", true), ("signet-test://app:81/callback", false), ("signet-test://app/callback", false),
+        ("signet-test://user@app:80/callback", false),
+    ])
+    func wholeAddress(address: String, isRight: Bool) throws {
+        var settings = SignInSettings.test
+        settings.callback = "Signet-Test://app:80/callback"
+        let attempt = try SignInAttempt(settings: settings, values: .madeUp)
+        let answer = try answer(address + "?code=code-1&state=state-1")
+        let isTaken = (try? attempt.code(from: answer)) != nil
+        #expect(isTaken == isRight)
     }
 
     @Test("says so when the server refused")
