@@ -50,7 +50,9 @@ public actor IdentityServer {
         case ("POST", "/authorize"): signIn(request)
         case ("POST", "/token"): redeem(request)
         case ("GET", "/keys"): json(200, ["keys": [key.publicForm]])
-        case (_, "/authorize"), (_, "/token"), (_, "/keys"): HTTPResponse(status: 405)
+        case (_, "/authorize"): HTTPResponse(status: 405, headers: ["Allow": "GET, POST"])
+        case (_, "/token"): HTTPResponse(status: 405, headers: ["Allow": "POST"])
+        case (_, "/keys"): HTTPResponse(status: 405, headers: ["Allow": "GET"])
         default: HTTPResponse(status: 404)
         }
         response.headers["Cache-Control"] = "no-store"
@@ -69,7 +71,8 @@ public actor IdentityServer {
             return SignInPage.problem("This app or its address isn’t known here.")
         }
         let state = values["state"] ?? ""
-        guard values["response_type"] == "code" else { return refuse("unsupported_response_type", state) }
+        guard let type = values["response_type"] else { return refuse("invalid_request", state) }
+        guard type == "code" else { return refuse("unsupported_response_type", state) }
         guard (values["scope"] ?? "").split(separator: " ").contains("openid") else { return refuse("invalid_scope", state) }
         guard !state.isEmpty, let nonce = values["nonce"], !nonce.isEmpty,
               values["code_challenge_method"] == "S256",
@@ -114,16 +117,20 @@ public actor IdentityServer {
     // MARK: Tokens
 
     private func redeem(_ request: HTTPRequest) -> HTTPResponse {
-        guard let values = Form.read(String(decoding: request.body, as: UTF8.self)) else {
+        guard let values = Form.read(String(decoding: request.body, as: UTF8.self)), let grant = values["grant_type"] else {
             return json(400, ["error": "invalid_request"])
         }
-        guard values["grant_type"] == "authorization_code" else {
+        guard grant == "authorization_code" else {
             return json(400, ["error": "unsupported_grant_type"])
         }
         // A code is spent by any attempt, so nobody can try a second verifier.
-        guard let code = values["code"].flatMap({ codes.removeValue(forKey: $0) }), code.ends > now(),
-              values["client_id"] == settings.clientID, values["redirect_uri"] == settings.redirectURI,
-              let verifier = values["code_verifier"], (43...128).contains(verifier.utf8.count),
+        let found = values["code"].flatMap { codes.removeValue(forKey: $0) }
+        guard values["code"] != nil, let client = values["client_id"], let address = values["redirect_uri"],
+              let verifier = values["code_verifier"] else {
+            return json(400, ["error": "invalid_request"])
+        }
+        guard let code = found, code.ends > now(), client == settings.clientID, address == settings.redirectURI,
+              (43...128).contains(verifier.utf8.count),
               Data(SHA256.hash(data: Data(verifier.utf8))).base64URL == code.question.challenge
         else { return json(400, ["error": "invalid_grant"]) }
 

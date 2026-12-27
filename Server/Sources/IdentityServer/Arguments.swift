@@ -15,7 +15,7 @@ public struct Arguments: Sendable, Equatable {
             case "--lan":
                 reach = .localNetwork
             case "--port":
-                guard let number = words.popFirst().flatMap({ UInt16($0) }) else { return nil }
+                guard let number = words.popFirst().flatMap({ UInt16($0) }), number > 0 else { return nil }
                 port = number
             case "--certs":
                 guard let folder = words.popFirst() else { return nil }

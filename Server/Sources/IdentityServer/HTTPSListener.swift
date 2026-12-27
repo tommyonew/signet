@@ -103,7 +103,7 @@ public final class HTTPSListener: Sendable {
         headers["Content-Length"] = String(response.body.count)
         headers["Connection"] = "close"
         let lines = headers.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)\r\n" }.joined()
-        let head = "HTTP/1.1 \(response.status) \(HTTPURLResponse.localizedString(forStatusCode: response.status))\r\n\(lines)\r\n"
+        let head = "HTTP/1.1 \(response.status) \r\n\(lines)\r\n"
         await withCheckedContinuation { continuation in
             connection.send(
                 content: Data(head.utf8) + response.body, contentContext: .finalMessage, isComplete: true,

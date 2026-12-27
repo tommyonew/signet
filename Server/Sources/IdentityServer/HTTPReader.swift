@@ -37,6 +37,7 @@ package struct HTTPReader {
 
         var length: String?
         var isChunked = false
+        var hosts = 0
         for line in lines {
             // Two servers that read a doubtful line differently can be played against each other, so none is accepted.
             guard let colon = line.firstIndex(of: ":"), colon != line.startIndex,
@@ -47,6 +48,8 @@ package struct HTTPReader {
             case "content-length":
                 guard length == nil else { return .refused(400) }
                 length = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            case "host":
+                hosts += 1
             case "transfer-encoding":
                 isChunked = true
             default:
@@ -66,6 +69,7 @@ package struct HTTPReader {
             guard words[0] != "POST" else { return .refused(411) }
             expected = 0
         }
+        guard hosts == 1 else { return .refused(400) }
         guard body.count >= expected else { return .needsMore }
         guard body.count == expected else { return .refused(400) }
 
