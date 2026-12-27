@@ -44,6 +44,8 @@ struct HTTPReaderTests {
         ("POST / HTTP/1.1\r\nContent-Length: 99999999999999999999\r\n\r\n", 413),
         ("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n", 501),
         ("POST / HTTP/1.1\r\nContent-Length: 1\r\n\r\nab", 400),
+        ("GET / HTTP/1.1\r\n\r\n", 400),
+        ("GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n", 400),
         ("GET / HTTP/1.1\r\nX: \(String(repeating: "a", count: 16_384))\r\n\r\n", 431),
         ("GET /\(String(repeating: "a", count: 16_384))", 431),
     ])

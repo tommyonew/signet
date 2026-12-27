@@ -12,7 +12,7 @@ struct ArgumentsTests {
     }
 
     @Test("are refused when they make no sense", arguments: [
-        ["--open"], ["--port"], ["--port", "none"], ["--port", "70000"], ["--certs"], ["extra"],
+        ["--open"], ["--port"], ["--port", "none"], ["--port", "70000"], ["--port", "0"], ["--certs"], ["extra"],
     ])
     func nonsense(words: [String]) {
         #expect(Arguments(words) == nil)

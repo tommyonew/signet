@@ -88,6 +88,21 @@ struct CodeTests {
         #expect(await TestApp().redeem("made-up-code").status == 400)
     }
 
+    @Test("gets the error that RFC 6749 names", arguments: [
+        ("code", nil, "invalid_request"),
+        ("code_verifier", nil, "invalid_request"),
+        ("redirect_uri", nil, "invalid_request"),
+        ("grant_type", nil, "invalid_request"),
+        ("grant_type", "password", "unsupported_grant_type"),
+        ("code", "made-up-code", "invalid_grant"),
+        ("code_verifier", TestApp.challenge, "invalid_grant"),
+    ] as [(String, String?, String)])
+    func errors(name: String, value: String?, expected: String) async throws {
+        let app = TestApp()
+        let error = try await json(app.redeem(app.code(), changing: [name: value]))["error"] as? String
+        #expect(error == expected)
+    }
+
     @Test("gives an answer that is never cached")
     func caching() async throws {
         let app = TestApp()

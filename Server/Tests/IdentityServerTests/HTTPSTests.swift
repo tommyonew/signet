@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Security
 import Synchronization
 import Testing
@@ -38,8 +39,9 @@ final class Truster: NSObject, URLSessionDelegate, Sendable {
 
 @Suite("The server over HTTPS")
 struct HTTPSTests {
-    private func session(trusting authority: Data?) -> URLSession {
+    private func session(trusting authority: Data?, newestTLS: tls_protocol_version_t = .TLSv13) -> URLSession {
         let settings = URLSessionConfiguration.ephemeral
+        settings.tlsMaximumSupportedProtocolVersion = newestTLS
         settings.timeoutIntervalForRequest = 5
         return URLSession(configuration: settings, delegate: Truster(authority: authority), delegateQueue: nil)
     }
@@ -99,6 +101,42 @@ struct HTTPSTests {
             try await session(trusting: nil).data(from: address(port, "/keys"))
         }
         #expect(error?.code == .serverCertificateUntrusted)
+    }
+
+    @Test("refuses TLS 1.2")
+    func oldTLS() async throws {
+        let listener = try HTTPSListener(
+            server: IdentityServer(), identity: TLSIdentity(folder: Certificates.folder), port: 0, log: { _ in })
+        let port = try await listener.start()
+        defer { listener.stop() }
+        let authority = try Certificates.read("ca.pem")
+
+        await #expect(throws: URLError.self) {
+            try await session(trusting: authority, newestTLS: .TLSv12).data(from: address(port, "/keys"))
+        }
+        // The control: the same client gets an answer with TLS 1.3.
+        let (_, answer) = try await session(trusting: authority).data(from: address(port, "/keys"))
+        #expect((answer as? HTTPURLResponse)?.statusCode == 200)
+    }
+
+    @Test("hangs up on a client that says nothing")
+    func silent() async throws {
+        let listener = try HTTPSListener(
+            server: IdentityServer(), identity: TLSIdentity(folder: Certificates.folder), port: 0,
+            patience: 0.3, log: { _ in })
+        let port = try await listener.start()
+        defer { listener.stop() }
+
+        let client = NWConnection(host: "127.0.0.1", port: try #require(NWEndpoint.Port(rawValue: port)), using: .tcp)
+        client.start(queue: .global())
+        // If the server never hangs up, the client does after five seconds, and the check below fails.
+        let helper = Task { try await Task.sleep(for: .seconds(5)); client.cancel() }
+        defer { helper.cancel(); client.cancel() }
+        let start = ContinuousClock.now
+        await withCheckedContinuation { continuation in
+            client.receive(minimumIncompleteLength: 1, maximumLength: 1) { _, _, _, _ in continuation.resume() }
+        }
+        #expect((.milliseconds(200)...(.seconds(4))).contains(start.duration(to: .now)))
     }
 
     @Test("hangs up at once on a client that doesn’t use TLS")

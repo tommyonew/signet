@@ -5,17 +5,17 @@ import Network
 public final class HTTPSListener: Sendable {
     public enum Reach: Sendable { case thisMac, localNetwork }
 
-    private static let patience: TimeInterval = 30
     private static let known: Set = ["/authorize", "/token", "/keys"]
 
     private let server: IdentityServer
     private let listener: NWListener
     private let queue = DispatchQueue(label: "signet.server")
+    private let patience: TimeInterval
     private let log: @Sendable (String) -> Void
 
     public init(
         server: IdentityServer, identity: TLSIdentity, port: UInt16, reach: Reach = .thisMac,
-        log: @escaping @Sendable (String) -> Void
+        patience: TimeInterval = 30, log: @escaping @Sendable (String) -> Void
     ) throws {
         let tls = NWProtocolTLS.Options()
         sec_protocol_options_set_local_identity(tls.securityProtocolOptions, try identity.identity())
@@ -30,6 +30,7 @@ public final class HTTPSListener: Sendable {
             listener = try NWListener(using: parameters, on: port)
         }
         self.server = server
+        self.patience = patience
         self.log = log
     }
 
@@ -41,7 +42,7 @@ public final class HTTPSListener: Sendable {
             connection.start(queue: queue)
             // A client that says nothing doesn't keep its connection for ever. The reference is weak because
             // after a failed handshake the socket closes only when nobody holds the connection any more.
-            queue.asyncAfter(deadline: .now() + Self.patience) { [weak connection] in connection?.cancel() }
+            queue.asyncAfter(deadline: .now() + patience) { [weak connection] in connection?.cancel() }
             Task { await serve(connection) }
         }
         listener.start(queue: queue)

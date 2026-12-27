@@ -80,6 +80,14 @@ struct SignInPageTests {
         #expect(!hasCode)
     }
 
+    @Test("tells a missing answer type from an unknown one", arguments: [
+        (nil, "invalid_request"), ("token", "unsupported_response_type"),
+    ] as [(String?, String)])
+    func answerType(type: String?, expected: String) async throws {
+        let error = try await callback(TestApp().openPage(changing: ["response_type": type]))["error"]
+        #expect(error == expected)
+    }
+
     @Test("refuses a question without a state")
     func missingState() async throws {
         let answer = await TestApp().openPage(changing: ["state": nil])
@@ -125,5 +133,6 @@ struct SignInPageTests {
     func otherAddresses(method: String, path: String, status: Int) async {
         let answer = await TestApp().server.respond(to: HTTPRequest(method: method, path: path))
         #expect(answer.status == status)
+        #expect((answer.headers["Allow"] != nil) == (status == 405))
     }
 }
