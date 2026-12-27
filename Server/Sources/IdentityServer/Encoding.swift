@@ -34,7 +34,8 @@ enum Form {
     private static let plain = CharacterSet(
         charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
 
-    /// Reads `a=1&b=2`. The answer is nil if a name appears twice, which RFC 6749 forbids, or if the text is broken.
+    /// Reads `a=1&b=2`. A name without a value counts as missing, as RFC 6749 asks. The answer is nil if a name
+    /// appears twice, which it forbids, or if the text is broken.
     static func read(_ text: String) -> [String: String]? {
         var values: [String: String] = [:]
         for pair in text.split(separator: "&") {
@@ -42,7 +43,7 @@ enum Form {
             guard let name = unescape(parts[0]), let value = unescape(parts.count == 2 ? parts[1] : ""),
                   values.updateValue(value, forKey: name) == nil else { return nil }
         }
-        return values
+        return values.filter { !$0.value.isEmpty }
     }
 
     static func escape(_ text: String) -> String {

@@ -74,7 +74,7 @@ public actor IdentityServer {
         guard let type = values["response_type"] else { return refuse("invalid_request", state) }
         guard type == "code" else { return refuse("unsupported_response_type", state) }
         guard (values["scope"] ?? "").split(separator: " ").contains("openid") else { return refuse("invalid_scope", state) }
-        guard !state.isEmpty, let nonce = values["nonce"], !nonce.isEmpty,
+        guard !state.isEmpty, let nonce = values["nonce"],
               values["code_challenge_method"] == "S256",
               let challenge = values["code_challenge"], challenge.utf8.count == 43, challenge.isBase64URL
         else { return refuse("invalid_request", state) }
