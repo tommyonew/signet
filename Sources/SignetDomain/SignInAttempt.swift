@@ -1,21 +1,40 @@
 import Foundation
 
 /// One sign-in, from the address of its page to the code in its answer.
-package struct SignInAttempt: Sendable {
-    package let settings: SignInSettings
+package struct SignInAttempt: Sendable, Hidden {
     package let values: SignInValues
     /// The address of the sign-in page.
     package let page: URL
     package let callbackScheme: String
+    private let callback: URLComponents
 
     package init(settings: SignInSettings, values: SignInValues) throws(SignInError) {
-        guard let page = URL(string: settings.issuer) else { throw .unusableSettings }
-        self.settings = settings
+        guard let callback = settings.callbackParts, let scheme = callback.scheme else { throw .unusableSettings }
+        self.callback = callback
         self.values = values
-        self.page = page
-        callbackScheme = ""
+        callbackScheme = scheme
+        page = try settings.address("authorize", query: Form.write([
+            "response_type": "code",
+            "client_id": settings.clientID,
+            "redirect_uri": settings.callback,
+            "scope": "openid",
+            "state": values.state,
+            "nonce": values.nonce,
+            "code_challenge": values.proof.challenge,
+            "code_challenge_method": "S256",
+        ]))
     }
 
     /// The code in an answer, if the answer belongs to this sign-in.
-    package func code(from answer: URL) throws(SignInError) -> String { "" }
+    package func code(from answer: URL) throws(SignInError) -> String {
+        guard let parts = URLComponents(url: answer, resolvingAgainstBaseURL: false),
+              parts.scheme?.lowercased() == callback.scheme?.lowercased(),
+              parts.host == callback.host, parts.port == callback.port, parts.path == callback.path,
+              let fields = Form.read(parts.percentEncodedQuery ?? "") else { throw .unreadableAnswer }
+        // The state comes first. Nothing else in the answer counts before it is clear whose answer it is.
+        guard fields["state"] == values.state else { throw .answerFromAnotherSignIn }
+        guard fields["error"] == nil else { throw .refusedByServer }
+        guard let code = fields["code"] else { throw .unreadableAnswer }
+        return code
+    }
 }
