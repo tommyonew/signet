@@ -1,0 +1,25 @@
+# Working notes, kept out of the repository
+/SPEC.md
+/PLAN.md
+/PROGRESS.md
+/CLAUDE.md
+/.claude/
+
+# Keys and certificates, made on each Mac by `make setup`
+/certs/
+*.pem
+*.key
+*.p12
+*.der
+
+# Build output
+/build/
+.build/
+DerivedData/
+*.xcresult
+*.xcuserstate
+xcuserdata/
+.swiftpm/
+
+# macOS
+.DS_Store
