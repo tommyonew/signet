@@ -1,0 +1,46 @@
+#!/usr/bin/perl
+# Runs a command and stops it, with everything it started, when its time is up.
+# Its input is empty, so a hidden question can't hang the run.
+# usage: scripts/limit <seconds> <command> [arguments]
+use strict;
+use warnings;
+use POSIX ();
+
+my $seconds = shift @ARGV;
+die "usage: scripts/limit <seconds> <command> [arguments]\n"
+    unless defined $seconds && $seconds =~ /^[1-9][0-9]*$/ && @ARGV;
+
+my $child = fork;
+die "limit: can't start a process\n" unless defined $child;
+if ($child == 0) {
+    setpgrp 0, 0;
+    open STDIN, '<', '/dev/null' or POSIX::_exit(127);
+    exec { $ARGV[0] } @ARGV or do {
+        print STDERR "limit: can't run $ARGV[0]\n";
+        POSIX::_exit(127);
+    };
+}
+setpgrp $child, $child;
+
+my $late = 0;
+my $signal = 'TERM';
+my $stop = sub {
+    kill $signal, -$child;
+    $signal = 'KILL';
+    alarm 10;
+};
+$SIG{ALRM} = sub { $late = 1; $stop->() };
+$SIG{INT} = $SIG{TERM} = $stop;
+alarm $seconds;
+
+while (waitpid($child, 0) == -1) {
+    last unless $!{EINTR};
+}
+my $status = $?;
+alarm 0;
+
+if ($late) {
+    print STDERR "limit: stopped after $seconds seconds: @ARGV\n";
+    exit 124;
+}
+exit($status & 127 ? 128 + ($status & 127) : $status >> 8);
