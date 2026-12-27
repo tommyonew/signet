@@ -2,7 +2,7 @@
 
 Signet is a small iOS sign-in library with a demo app. It is being built to prove its security by attacking itself: one command will run eight attacks and show that each one is refused.
 
-**Where it stands:** the demo app signs a user in on the page of a test server, and the first of the eight attacks is refused. The app doesn’t check the ID token yet, so it knows that somebody signed in but not who. It forgets the tokens when it closes.
+**Where it stands:** the demo app signs a user in on the page of a test server, and one of the eight attacks, D3, is refused. The app doesn’t check the ID token yet, so it knows that somebody signed in but not who. It forgets the tokens when it closes.
 
 ## Try it
 
@@ -51,7 +51,7 @@ Each attack is made twice in the same way: on the library as it ships, which mus
 | --- | --- | --- | --- |
 | D3 | Replays an old sign-in answer | Its `state` belongs to another sign-in | Uses the same secret values in every sign-in |
 
-The attacks run in a separate drill build of the demo app, made with the release settings. The weakened versions live in `Sources/SignetDrills`, and the normal app doesn’t contain them. The other seven attacks aren’t built yet.
+The attacks run in a separate drill build of the demo app, made with the release settings. They fill in the server’s page themselves, so no browser opens. The app’s own tests sign in through the real one. The weakened versions live in `Sources/SignetDrills`, and the normal app doesn’t contain them. The other seven attacks aren’t built yet.
 
 ## What is where
 

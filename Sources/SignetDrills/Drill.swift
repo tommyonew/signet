@@ -1,6 +1,6 @@
 /// One attack, made twice in the same way: on the library as it ships, and on a version with the defence off.
 /// The second one is the control. If it doesn't succeed, the first one proves nothing.
-public struct Drill: Sendable {
+struct Drill: Sendable {
     enum Version: Sendable {
         case real, weakened
     }
@@ -14,7 +14,7 @@ public struct Drill: Sendable {
         case unclear(String)
     }
 
-    public let id: String
+    let id: String
     let attack: String
     /// What stops the attack, for the report.
     let defence: String
