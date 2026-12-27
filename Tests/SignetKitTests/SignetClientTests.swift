@@ -111,6 +111,8 @@ struct SignetClientTests {
         (200, FakeServer.tokens.replacingOccurrences(of: "id_token", with: "x"), .unreadableAnswer),
         (200, FakeServer.tokens.replacingOccurrences(of: "refresh_token", with: "x"), .unreadableAnswer),
         (200, FakeServer.tokens.replacingOccurrences(of: "access-1", with: ""), .unreadableAnswer),
+        (200, FakeServer.tokens.replacingOccurrences(of: "refresh-1", with: ""), .unreadableAnswer),
+        (200, FakeServer.tokens.replacingOccurrences(of: "id-1", with: ""), .unreadableAnswer),
     ] as [(Int, String, SignInError)])
     func badAnswer(status: Int, body: String, expected: SignetDomain.SignInError) async {
         let server = FakeServer(status: status, body: body)
@@ -125,6 +127,16 @@ struct SignetClientTests {
         await #expect(throws: SignInError.serverNotReached) {
             _ = try await client.signIn { _, _ in try #require(URL(string: answer)) }
         }
+    }
+
+    @Test("doesn’t blame the server when the sign-in is cancelled")
+    func cancelled() async {
+        let client = SignetClient(settings: .test, newValues: { .madeUp }, send: { _ in
+            withUnsafeCurrentTask { $0?.cancel() }
+            throw URLError(.cancelled)
+        })
+        let signIn = Task { try await client.signIn { _, _ in try #require(URL(string: answer)) } }
+        await #expect(throws: SignInError.cancelled) { _ = try await signIn.value }
     }
 
     @Test("never shows a token or a secret value when it is printed")
@@ -169,5 +181,14 @@ struct HTTPSTests {
         let (_, response) = try await HTTPS(settings: settings).send(URLRequest(url: address))
         let status = (response as? HTTPURLResponse)?.statusCode
         #expect(status == 307)
+    }
+
+    @Test("keeps no cookies, no copies of answers and no passwords")
+    func keepsNothing() {
+        let settings = URLSessionConfiguration.default
+        _ = HTTPS(settings: settings)
+        let stores = [settings.httpCookieStorage, settings.urlCache, settings.urlCredentialStorage] as [AnyObject?]
+        let kept = stores.compactMap { $0 }.count
+        #expect(kept == 0)
     }
 }
