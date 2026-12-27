@@ -29,8 +29,8 @@ struct CodeTests {
         let tokens = try json(answer)
         let texts = tokens.filter { $0.value is String }.keys.sorted()
         #expect(texts == ["access_token", "id_token", "refresh_token", "token_type"])
-        let type = tokens["token_type"] as? String
-        #expect(type == "Bearer")
+        let isBearer = tokens["token_type"] as? String == "Bearer"
+        #expect(isBearer)
     }
 
     @Test("needs a verifier of 43 to 128 characters", arguments: [(42, 400), (43, 200), (128, 200), (129, 400)])

@@ -17,7 +17,8 @@ rm -rf build/setup.??????
 : >build/setup.log
 if [ -s certs/server.p12 ] && [ -s certs/passphrase ] && [ -s certs/ca.pem ] &&
     ssl x509 -in certs/server.pem -noout -checkend $((14 * 86400)) >/dev/null &&
-    ssl verify -CAfile certs/ca.pem certs/server.pem >/dev/null; then
+    ssl verify -CAfile certs/ca.pem certs/server.pem >/dev/null &&
+    ssl pkcs12 -in certs/server.p12 -passin file:certs/passphrase -noout; then
     echo "The certificates in certs/ are still good."
     exit 0
 fi

@@ -15,8 +15,8 @@ struct SignInPageTests {
         let answer = try await app.signIn(on: page)
         #expect(answer.status == 303)
         let values = try callback(answer)
-        let state = values["state"]
-        #expect(state == "a b&c=d/ë")
+        let hasTheState = values["state"] == "a b&c=d/ë"
+        #expect(hasTheState)
         let hasCode = values["code"]?.isEmpty == false
         #expect(hasCode)
         let error = values["error"]
@@ -80,9 +80,9 @@ struct SignInPageTests {
         let answer = await TestApp().openPage(changing: change)
         #expect(answer.status == 303)
         let values = try callback(answer)
-        let hasCode = values["code"] != nil, error = values["error"] ?? "", state = values["state"]
+        let hasCode = values["code"] != nil, error = values["error"] ?? "", hasTheState = values["state"] == "state-1"
         #expect(!error.isEmpty)
-        #expect(state == "state-1")
+        #expect(hasTheState)
         #expect(!hasCode)
     }
 

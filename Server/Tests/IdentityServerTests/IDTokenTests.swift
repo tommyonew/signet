@@ -29,7 +29,8 @@ struct IDTokenTests {
 
         let (id, key) = try await publicKey(of: app.server)
         let header = try present(JSONSerialization.jsonObject(with: decoded(parts[0]) ?? Data()) as? [String: String])
-        #expect(header == ["alg": "ES256", "kid": id, "typ": "JWT"])
+        let isTheHeader = header == ["alg": "ES256", "kid": id, "typ": "JWT"]
+        #expect(isTheHeader)
 
         let signature = try P256.Signing.ECDSASignature(rawRepresentation: decoded(parts[2]) ?? Data())
         let isSigned = key.isValidSignature(signature, for: Data("\(parts[0]).\(parts[1])".utf8))
@@ -37,8 +38,9 @@ struct IDTokenTests {
         #expect(isSigned && !isSignedWhenChanged)
 
         let claims = try present(JSONSerialization.jsonObject(with: decoded(parts[1]) ?? Data()) as? [String: Any])
-        let texts = ["iss", "aud", "sub", "nonce"].map { claims[$0] as? String ?? "missing" }
-        #expect(texts == ["https://localhost:8443", "signet-demo", "ayu", "nonce-1"])
+        let expected = ["iss": "https://localhost:8443", "aud": "signet-demo", "sub": "ayu", "nonce": "nonce-1"]
+        let wrong = expected.filter { claims[$0.key] as? String != $0.value }.keys.sorted()
+        #expect(wrong.isEmpty)
         let times = ["iat", "exp"].map { claims[$0] as? Int ?? 0 }
         #expect(times == [1_800_000_000, 1_800_000_300])
     }
