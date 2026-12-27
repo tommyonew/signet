@@ -1,0 +1,22 @@
+import SignetKit
+
+extension SignInSettings {
+    /// The test server that `make server` starts on this Mac.
+    static let demo = SignInSettings(
+        issuer: "https://localhost:8443", clientID: "signet-demo", callback: "io.github.tommyonew.signet:/callback")
+}
+
+extension SignInError {
+    /// What the user reads.
+    var message: String {
+        switch self {
+        case .cancelled: "You closed the sign-in page."
+        case .pageNotShown: "The sign-in page could not be opened."
+        case .answerFromAnotherSignIn: "This answer belongs to another sign-in, so it was refused. Please try again."
+        case .unreadableAnswer: "The server’s answer makes no sense, so it was refused."
+        case .refusedByServer: "The server refused the sign-in."
+        case .serverNotReached: "The server can’t be reached."
+        case .unusableSettings: "This app’s server address is wrong."
+        }
+    }
+}
