@@ -10,7 +10,8 @@ struct SignInPageTests {
         let app = TestApp()
         let page = await app.openPage(changing: ["state": "a b&c=d/ë"])
         #expect(page.status == 200)
-        #expect(page.headers["Content-Type"] == "text/html; charset=utf-8")
+        let type = page.headers["Content-Type"]
+        #expect(type == "text/html; charset=utf-8")
         let answer = try await app.signIn(on: page)
         #expect(answer.status == 303)
         let values = try callback(answer)
@@ -32,19 +33,23 @@ struct SignInPageTests {
         #expect(answer.status == 401)
         #expect(!answer.leavesThePage)
         // The control: the same page still takes the right password.
-        #expect(try await app.signIn(on: page).status == 303)
+        let right = try await app.signIn(on: page)
+        #expect(right.status == 303)
     }
 
     @Test("can be used once, and for ten minutes")
     func ticket() async throws {
         let app = TestApp()
         let page = await app.openPage()
-        #expect(try await app.signIn(on: page).status == 303)
-        #expect(try await app.signIn(on: page).status == 400)
+        let first = try await app.signIn(on: page)
+        #expect(first.status == 303)
+        let second = try await app.signIn(on: page)
+        #expect(second.status == 400)
 
         let old = await app.openPage()
         app.clock.advance(by: 600)
-        #expect(try await app.signIn(on: old).status == 400)
+        let tooLate = try await app.signIn(on: old)
+        #expect(tooLate.status == 400)
     }
 
     @Test("never sends anyone to an unknown address", arguments: [
@@ -107,16 +112,18 @@ struct SignInPageTests {
             let found = ["<script", "<b>y", "<i>z"].filter { html.contains($0) }
             #expect(found.isEmpty)
         }
-        #expect(page.headers["Content-Security-Policy"]?.hasPrefix("default-src 'none'") == true)
+        let policy = page.headers["Content-Security-Policy"] ?? ""
+        #expect(policy.hasPrefix("default-src 'none'"))
     }
 
     @Test("allows its own style and no other")
     func style() async throws {
         let page = await TestApp().openPage()
         let html = String(decoding: page.body, as: UTF8.self)
-        let style = try #require(html.firstMatch(of: /<style>(.*)<\/style>/)).1
+        let style = try present(html.firstMatch(of: /<style>(.*)<\/style>/)).1
         let hash = Data(SHA256.hash(data: Data(style.utf8))).base64EncodedString()
-        #expect(page.headers["Content-Security-Policy"]?.contains("style-src 'sha256-\(hash)';") == true)
+        let policy = page.headers["Content-Security-Policy"] ?? ""
+        #expect(policy.contains("style-src 'sha256-\(hash)';"))
     }
 
     @Test("refuses a parameter that appears twice")
@@ -133,6 +140,7 @@ struct SignInPageTests {
     func otherAddresses(method: String, path: String, status: Int) async {
         let answer = await TestApp().server.respond(to: HTTPRequest(method: method, path: path))
         #expect(answer.status == status)
-        #expect((answer.headers["Allow"] != nil) == (status == 405))
+        let namesTheMethods = answer.headers["Allow"] != nil
+        #expect(namesTheMethods == (status == 405))
     }
 }

@@ -49,15 +49,14 @@ struct TestApp {
 
     func signIn(on page: HTTPResponse, user: String = "ayu", password: String = "made-up-1") async throws -> HTTPResponse {
         let html = String(decoding: page.body, as: UTF8.self)
-        let ticket = try #require(html.firstMatch(of: /name="ticket" value="([A-Za-z0-9_-]+)"/)).1
+        let ticket = try present(html.firstMatch(of: /name="ticket" value="([A-Za-z0-9_-]+)"/)).1
         let answer = ["ticket": String(ticket), "user": user, "password": password]
         return await server.respond(to: HTTPRequest(method: "POST", path: "/authorize", body: Data(form(answer).utf8)))
     }
 
     func code() async throws -> String {
         let answer = try await signIn(on: openPage())
-        let code = try callback(answer)["code"]
-        return try #require(code)
+        return try present(callback(answer)["code"])
     }
 
     /// Asks for tokens. A nil value leaves that parameter out.
@@ -74,8 +73,20 @@ struct TestApp {
     }
 }
 
-// A failed check prints the values it compared. Codes and tokens must never be among them, so a response
-// describes itself by its status, and checks compare plain facts instead of the secret texts.
+// A failed check prints its whole expression with every value in it. Codes, tokens, tickets and keys must never
+// be among them, so a check holds only plain facts: a status, a name, a count, or a value that a test made up.
+// A response describes itself by its status.
+
+/// Unwraps a value. `#require` would print what the value was looked up in, such as a page with its ticket.
+func present<Value>(_ value: Value?, sourceLocation: SourceLocation = #_sourceLocation) throws -> Value {
+    guard let value else {
+        Issue.record("a value is missing", sourceLocation: sourceLocation)
+        throw Missing()
+    }
+    return value
+}
+
+struct Missing: Error {}
 
 extension HTTPResponse: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     public var description: String { "response \(status)" }
@@ -103,8 +114,7 @@ func form(_ values: [String: String]) -> String {
 }
 
 func json(_ response: HTTPResponse) throws -> [String: Any] {
-    let object = try JSONSerialization.jsonObject(with: response.body) as? [String: Any]
-    return try #require(object)
+    try present(JSONSerialization.jsonObject(with: response.body) as? [String: Any])
 }
 
 /// The names in a JSON answer, without the values.

@@ -14,7 +14,7 @@ enum Certificates {
     static func read(_ name: String) throws -> Data {
         let text = try String(contentsOf: folder.appending(path: name), encoding: .utf8)
         let lines = text.split(separator: "\n").filter { !$0.hasPrefix("-----") }
-        return try #require(Data(base64Encoded: lines.joined()))
+        return try present(Data(base64Encoded: lines.joined()))
     }
 }
 
@@ -74,7 +74,8 @@ struct HTTPSTests {
 
         let (body, keys) = try await session.data(from: address(port, "/keys"))
         #expect((keys as? HTTPURLResponse)?.statusCode == 200)
-        #expect(String(decoding: body, as: UTF8.self).contains("ES256"))
+        let hasTheKey = String(decoding: body, as: UTF8.self).contains("ES256")
+        #expect(hasTheKey)
 
         var question = URLRequest(url: try address(port, "/token"))
         question.httpMethod = "POST"
@@ -98,7 +99,7 @@ struct HTTPSTests {
         defer { listener.stop() }
 
         let error = await #expect(throws: URLError.self) {
-            try await session(trusting: nil).data(from: address(port, "/keys"))
+            _ = try await session(trusting: nil).data(from: address(port, "/keys"))
         }
         #expect(error?.code == .serverCertificateUntrusted)
     }
@@ -112,7 +113,7 @@ struct HTTPSTests {
         let authority = try Certificates.read("ca.pem")
 
         await #expect(throws: URLError.self) {
-            try await session(trusting: authority, newestTLS: .TLSv12).data(from: address(port, "/keys"))
+            _ = try await session(trusting: authority, newestTLS: .TLSv12).data(from: address(port, "/keys"))
         }
         // The control: the same client gets an answer with TLS 1.3.
         let (_, answer) = try await session(trusting: authority).data(from: address(port, "/keys"))
@@ -147,7 +148,7 @@ struct HTTPSTests {
         defer { listener.stop() }
 
         let error = await #expect(throws: URLError.self) {
-            try await session(trusting: nil).data(from: address(port, "/keys", scheme: "http"))
+            _ = try await session(trusting: nil).data(from: address(port, "/keys", scheme: "http"))
         }
         #expect(error?.code == .networkConnectionLost)
     }
@@ -176,12 +177,13 @@ struct HTTPSTests {
         defer { first.stop() }
         let second = try HTTPSListener(server: IdentityServer(), identity: identity, port: port, log: { _ in })
         defer { second.stop() }
-        await #expect(throws: (any Error).self) { try await second.start() }
+        await #expect(throws: (any Error).self) { _ = try await second.start() }
     }
 
     @Test("names the missing file when there is no certificate")
     func missing() {
-        let error = #expect(throws: TLSIdentity.Problem.self) { try TLSIdentity(folder: URL(filePath: "/nowhere")) }
+        // What a closure returns is printed when nothing is thrown, and an identity holds its passphrase.
+        let error = #expect(throws: TLSIdentity.Problem.self) { _ = try TLSIdentity(folder: URL(filePath: "/nowhere")) }
         #expect(error?.description.contains("make setup") == true)
     }
 }

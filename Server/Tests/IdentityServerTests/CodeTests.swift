@@ -19,7 +19,8 @@ struct CodeTests {
         for verifier in wrong {
             let answer = try await app.redeem(app.code(), changing: ["code_verifier": verifier])
             #expect(answer.status == 400)
-            #expect(try names(answer) == ["error"])
+            let names = try names(answer)
+            #expect(names == ["error"])
         }
 
         // The control: the same steps with the right verifier do get tokens.
@@ -80,12 +81,14 @@ struct CodeTests {
         let app = TestApp()
         let answer = try await app.redeem(app.code(), changing: change)
         #expect(answer.status == 400)
-        #expect(try names(answer) == ["error"])
+        let names = try names(answer)
+        #expect(names == ["error"])
     }
 
     @Test("must exist")
     func unknown() async {
-        #expect(await TestApp().redeem("made-up-code").status == 400)
+        let answer = await TestApp().redeem("made-up-code")
+        #expect(answer.status == 400)
     }
 
     @Test("gets the error that RFC 6749 names", arguments: [
@@ -106,7 +109,9 @@ struct CodeTests {
     @Test("gives an answer that is never cached")
     func caching() async throws {
         let app = TestApp()
-        #expect(try await app.redeem(app.code()).headers["Cache-Control"] == "no-store")
-        #expect(await app.openPage().headers["Cache-Control"] == "no-store")
+        let tokens = try await app.redeem(app.code()).headers["Cache-Control"]
+        #expect(tokens == "no-store")
+        let page = await app.openPage().headers["Cache-Control"]
+        #expect(page == "no-store")
     }
 }
