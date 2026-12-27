@@ -23,22 +23,37 @@ if ($child == 0) {
 setpgrp $child, $child;
 
 my $late = 0;
+my $caught = 0;
 my $signal = 'TERM';
 my $stop = sub {
     kill $signal, -$child;
     $signal = 'KILL';
     alarm 10;
 };
-$SIG{ALRM} = sub { $late = 1; $stop->() };
-$SIG{INT} = $SIG{TERM} = $stop;
+$SIG{ALRM} = sub { $late = 1 unless $caught; $stop->() };
+$SIG{INT}  = sub { $caught ||= 2;  $stop->() };
+$SIG{TERM} = sub { $caught ||= 15; $stop->() };
 alarm $seconds;
 
 while (waitpid($child, 0) == -1) {
     last unless $!{EINTR};
 }
 my $status = $?;
+$SIG{ALRM} = $SIG{INT} = $SIG{TERM} = 'IGNORE';
 alarm 0;
 
+if ($late || $caught) {
+    # The command is gone, but something it started may have ignored TERM.
+    for (1 .. 20) {
+        last unless kill 0, -$child;
+        select undef, undef, undef, 0.1;
+    }
+    kill 'KILL', -$child;
+}
+if ($caught) {
+    print STDERR "limit: interrupted: @ARGV\n";
+    exit 128 + $caught;
+}
 if ($late) {
     print STDERR "limit: stopped after $seconds seconds: @ARGV\n";
     exit 124;

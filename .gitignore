@@ -5,7 +5,7 @@
 /CLAUDE.md
 /.claude/
 
-# Keys and certificates, made on each Mac by `make setup`
+# Keys and certificates never belong in the repository
 /certs/
 *.pem
 *.key

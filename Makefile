@@ -11,5 +11,7 @@ test:
 	@scripts/test
 
 simulator-off:
-	@id="$$(scripts/simulator-id "$(SIMULATOR)")" && \
-		scripts/limit 60 xcrun simctl shutdown "$$id" 2>/dev/null || true
+	@id="$$(scripts/simulator-id "$(SIMULATOR)")" || exit 1; \
+	if scripts/limit 60 xcrun simctl list devices booted | grep -q "$$id"; then \
+		scripts/limit 60 xcrun simctl shutdown "$$id"; \
+	fi
