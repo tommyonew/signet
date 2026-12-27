@@ -31,6 +31,7 @@ my $stop = sub {
     alarm 10;
 };
 $SIG{ALRM} = sub { $late = 1 unless $caught; $stop->() };
+$SIG{HUP}  = sub { $caught ||= 1;  $stop->() };
 $SIG{INT}  = sub { $caught ||= 2;  $stop->() };
 $SIG{TERM} = sub { $caught ||= 15; $stop->() };
 alarm $seconds;
@@ -39,7 +40,7 @@ while (waitpid($child, 0) == -1) {
     last unless $!{EINTR};
 }
 my $status = $?;
-$SIG{ALRM} = $SIG{INT} = $SIG{TERM} = 'IGNORE';
+$SIG{ALRM} = $SIG{HUP} = $SIG{INT} = $SIG{TERM} = 'IGNORE';
 alarm 0;
 
 if ($late || $caught) {

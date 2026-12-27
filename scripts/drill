@@ -44,7 +44,7 @@ scripts/limit 30 xcrun simctl terminate "$id" "$app" >/dev/null 2>&1 || true
 grep -E '^(D[0-9]+  |    )' build/drill.log || true
 passed="$(sed -nE 's/^RESULT (D[0-9]+) passed$/\1/p' build/drill.log | tr '\n' ' ' | sed 's/ $//')"
 if [ "$ran" -ne 0 ] || [ "$passed" != "$wanted" ]; then
-    fail "wanted $wanted to pass, and these did: ${passed:-none} (the app ended with $ran)" build/drill.log
+    fail "wanted $wanted to pass, and these did: ${passed:-none} (simctl ended with $ran)" build/drill.log
 fi
-echo "$(wc -w <<<"$wanted" | tr -d ' ') of 8 drills are built, and all of them passed in the release build, on the $simulator simulator, iOS $(xcrun simctl list devices --json |
+echo "$(wc -w <<<"$wanted" | tr -d ' ') of 8 drills are built, and all of them passed in the release build, on the $simulator simulator, iOS $(scripts/limit 60 xcrun simctl list devices --json |
     jq -r --arg id "$id" '.devices | to_entries[] | select(any(.value[]; .udid == $id)) | .key | split("iOS-")[1] | gsub("-"; ".")')"
