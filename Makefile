@@ -1,11 +1,19 @@
 SIMULATOR ?= iPhone 17
 export SIMULATOR
 
-.PHONY: help test simulator-off
+.PHONY: help setup server test simulator-off
 
 help:
-	@echo "make test           run every test on the $(SIMULATOR) simulator"
+	@echo "make setup          make the test certificates in certs/"
+	@echo "make server         start the test server on this Mac, until Ctrl-C"
+	@echo "make test           run every test, the app's on the $(SIMULATOR) simulator"
 	@echo "make simulator-off  shut that simulator down"
+
+setup:
+	@scripts/setup
+
+server: setup
+	@swift run --package-path Server signet-server --certs "$(CURDIR)/certs"
 
 test:
 	@scripts/test

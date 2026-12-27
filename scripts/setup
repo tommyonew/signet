@@ -1,0 +1,70 @@
+#!/bin/bash
+# Makes the test authority and the server's certificate on this Mac, in certs/.
+# The authority's own key is thrown away at the end, so nobody can use it to
+# sign anything else. The files are made again when fewer than 14 days are left.
+set -Eeuo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+
+ssl() { scripts/limit 30 /usr/bin/openssl "$@" 2>>build/setup.log; }
+
+mkdir -p build
+# One run at a time. The lock ends with this process, even when it is killed.
+exec 9>build/setup.lock
+/usr/bin/lockf -s -t 120 9 || { echo "make setup failed: another run has held build/setup.lock for two minutes" >&2; exit 1; }
+# So a folder that is here now belongs to a run that was killed, and it may hold keys.
+rm -rf build/setup.??????
+: >build/setup.log
+if [ -s certs/server.p12 ] && [ -s certs/passphrase ] && [ -s certs/ca.pem ] &&
+    ssl x509 -in certs/server.pem -noout -checkend $((14 * 86400)) >/dev/null &&
+    ssl verify -CAfile certs/ca.pem certs/server.pem >/dev/null &&
+    ssl pkcs12 -in certs/server.p12 -passin file:certs/passphrase -noout; then
+    echo "The certificates in certs/ are still good."
+    exit 0
+fi
+
+new="$(mktemp -d build/setup.XXXXXX)"
+trap 'rm -rf "$new"' EXIT
+trap 'echo "make setup failed. See build/setup.log" >&2' ERR
+
+cat >"$new/ca.cnf" <<'END'
+[req]
+prompt = no
+distinguished_name = name
+x509_extensions = use
+[name]
+CN = Signet Test Authority
+[use]
+basicConstraints = critical, CA:TRUE, pathlen:0
+keyUsage = critical, keyCertSign
+subjectKeyIdentifier = hash
+END
+cat >"$new/server.cnf" <<'END'
+[req]
+prompt = no
+distinguished_name = name
+[name]
+CN = localhost
+[use]
+basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:localhost
+authorityKeyIdentifier = keyid
+END
+
+ssl ecparam -name prime256v1 -genkey -noout -out "$new/ca.key"
+ssl req -x509 -new -sha256 -days 90 -config "$new/ca.cnf" -key "$new/ca.key" -out "$new/ca.pem"
+ssl ecparam -name prime256v1 -genkey -noout -out "$new/server.key"
+ssl req -new -sha256 -config "$new/server.cnf" -key "$new/server.key" -out "$new/server.csr"
+ssl x509 -req -sha256 -days 90 -in "$new/server.csr" -CA "$new/ca.pem" -CAkey "$new/ca.key" \
+    -CAserial "$new/ca.srl" -CAcreateserial \
+    -extfile "$new/server.cnf" -extensions use -out "$new/server.pem"
+ssl rand -hex 16 >"$new/passphrase"
+ssl pkcs12 -export -name "Signet test server" -inkey "$new/server.key" -in "$new/server.pem" \
+    -passout "file:$new/passphrase" -out "$new/server.p12"
+
+mkdir -p certs
+rm -f certs/ca.pem certs/server.pem certs/server.p12 certs/passphrase
+mv "$new/ca.pem" "$new/server.pem" "$new/server.p12" "$new/passphrase" certs/
+echo "Made a test authority and a certificate for localhost in certs/. They last 90 days."
