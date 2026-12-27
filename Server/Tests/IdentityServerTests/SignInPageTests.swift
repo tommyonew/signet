@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 import IdentityServer
@@ -93,6 +94,15 @@ struct SignInPageTests {
             for text in ["<script", "<b>y", "<i>z"] { #expect(!html.contains(text)) }
         }
         #expect(page.headers["Content-Security-Policy"]?.hasPrefix("default-src 'none'") == true)
+    }
+
+    @Test("allows its own style and no other")
+    func style() async throws {
+        let page = await TestApp().openPage()
+        let html = String(decoding: page.body, as: UTF8.self)
+        let style = try #require(html.firstMatch(of: /<style>(.*)<\/style>/)).1
+        let hash = Data(SHA256.hash(data: Data(style.utf8))).base64EncodedString()
+        #expect(page.headers["Content-Security-Policy"]?.contains("style-src 'sha256-\(hash)';") == true)
     }
 
     @Test("refuses a parameter that appears twice")
