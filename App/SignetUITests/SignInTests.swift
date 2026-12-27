@@ -48,7 +48,8 @@ final class SignInTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["You are signed in."].exists)
 
         fill(password: "made-up-1")
-        XCTAssertTrue(shows(app.staticTexts["You are signed in."]))
+        // The page closes now, and so does any question about the password. A tap on it could come too late and fail.
+        XCTAssertTrue(app.staticTexts["You are signed in."].waitForExistence(timeout: 30))
     }
 
     func testClosingThePageSignsNobodyIn() {
