@@ -68,6 +68,7 @@ struct SignInPageTests {
     @Test("refuses a question that misses a protection", arguments: [
         ["code_challenge": nil],
         ["code_challenge": "too-short"],
+        ["code_challenge": String(repeating: "+", count: 43)],
         ["code_challenge_method": nil],
         ["code_challenge_method": "plain"],
         ["nonce": nil],
@@ -86,7 +87,7 @@ struct SignInPageTests {
     }
 
     @Test("tells a missing answer type from an unknown one", arguments: [
-        (nil, "invalid_request"), ("token", "unsupported_response_type"),
+        (nil, "invalid_request"), ("", "invalid_request"), ("token", "unsupported_response_type"),
     ] as [(String?, String)])
     func answerType(type: String?, expected: String) async throws {
         let error = try await callback(TestApp().openPage(changing: ["response_type": type]))["error"]
@@ -126,9 +127,15 @@ struct SignInPageTests {
         #expect(policy.contains("style-src 'sha256-\(hash)';"))
     }
 
-    @Test("refuses a parameter that appears twice")
-    func twice() async {
-        let query = form(TestApp.question) + "&state=state-2"
+    @Test("tells the browser not to guess what it is")
+    func guessing() async {
+        let guess = await TestApp().openPage().headers["X-Content-Type-Options"]
+        #expect(guess == "nosniff")
+    }
+
+    @Test("refuses a parameter that appears twice", arguments: ["&state=state-2", "&state="])
+    func twice(more: String) async {
+        let query = form(TestApp.question) + more
         let answer = await TestApp().server.respond(to: HTTPRequest(method: "GET", path: "/authorize", query: query))
         #expect(answer.status == 400)
         #expect(!answer.leavesThePage)

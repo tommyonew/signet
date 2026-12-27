@@ -33,6 +33,15 @@ struct CodeTests {
         #expect(type == "Bearer")
     }
 
+    @Test("needs a verifier of 43 to 128 characters", arguments: [(42, 400), (43, 200), (128, 200), (129, 400)])
+    func verifierLength(length: Int, status: Int) async throws {
+        let app = TestApp(), verifier = String(repeating: "a", count: length)
+        // The challenge fits the verifier, so only its length can be the reason.
+        let code = try await app.code(changing: ["code_challenge": TestApp.challenge(for: verifier)])
+        let answer = await app.redeem(code, changing: ["code_verifier": verifier])
+        #expect(answer.status == status)
+    }
+
     @Test("works once")
     func once() async throws {
         let app = TestApp()
@@ -96,6 +105,13 @@ struct CodeTests {
         ("code_verifier", nil, "invalid_request"),
         ("redirect_uri", nil, "invalid_request"),
         ("grant_type", nil, "invalid_request"),
+        ("client_id", nil, "invalid_request"),
+        // RFC 6749 treats a parameter without a value as a missing one.
+        ("code", "", "invalid_request"),
+        ("code_verifier", "", "invalid_request"),
+        ("redirect_uri", "", "invalid_request"),
+        ("grant_type", "", "invalid_request"),
+        ("client_id", "", "invalid_request"),
         ("grant_type", "password", "unsupported_grant_type"),
         ("code", "made-up-code", "invalid_grant"),
         ("code_verifier", TestApp.challenge, "invalid_grant"),

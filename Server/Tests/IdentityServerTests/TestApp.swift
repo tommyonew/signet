@@ -21,6 +21,13 @@ struct TestApp {
     static let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
     static let challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
 
+    /// The S256 challenge for a verifier.
+    static func challenge(for verifier: String) -> String {
+        Data(SHA256.hash(data: Data(verifier.utf8))).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
     let clock = TestClock()
     let server: IdentityServer
 
@@ -54,8 +61,8 @@ struct TestApp {
         return await server.respond(to: HTTPRequest(method: "POST", path: "/authorize", body: Data(form(answer).utf8)))
     }
 
-    func code() async throws -> String {
-        let answer = try await signIn(on: openPage())
+    func code(changing changes: [String: String?] = [:]) async throws -> String {
+        let answer = try await signIn(on: openPage(changing: changes))
         return try present(callback(answer)["code"])
     }
 
