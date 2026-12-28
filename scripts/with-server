@@ -7,7 +7,8 @@ cd "$(dirname "$0")/.."
 [ $# -gt 0 ] || { echo "usage: scripts/with-server <command> [arguments]" >&2; exit 2; }
 
 log=build/live.log
-program="$(scripts/limit 60 swift build --package-path Server --show-bin-path)/signet-server"
+# Asking Swift for this path would wait for the server's tests, if they are running.
+program=Server/.build/debug/signet-server
 : >"$log"
 scripts/limit 3600 "$program" --port 8443 --certs certs >"$log" 2>&1 &
 server=$!

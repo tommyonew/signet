@@ -15,6 +15,7 @@ package struct HTTPS: Sendable {
         settings.urlCache = nil
         settings.urlCredentialStorage = nil
         settings.timeoutIntervalForRequest = 15
+        settings.timeoutIntervalForResource = 30
         session = URLSession(configuration: settings, delegate: StayHere(), delegateQueue: nil)
     }
 
