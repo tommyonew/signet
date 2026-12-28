@@ -25,13 +25,18 @@ actor FakeServer {
     }
 }
 
+/// Takes any ID token. These tests are about the steps around it, and `IDTokenTests` is about the token.
+private struct AnyToken: IDTokenReader {
+    func user(in token: String, nonce: String) -> String { "ayu" }
+}
+
 @MainActor
 @Suite("The library")
 struct SignetClientTests {
     private let answer = "io.github.tommyonew.signet:/callback?code=code-1&state=state-1"
 
     private func client(_ server: FakeServer) -> SignetClient {
-        SignetClient(settings: .test, newValues: { .madeUp }, send: server.send)
+        SignetClient(settings: .test, newValues: { .madeUp }, reader: AnyToken(), send: server.send)
     }
 
     @Test("opens the page and swaps the code for tokens")
