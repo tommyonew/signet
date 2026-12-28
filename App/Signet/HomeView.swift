@@ -22,7 +22,8 @@ struct HomeView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("message")
             switch step {
-            case .signedIn:
+            case .signedIn(let session):
+                Text("User: \(session.user)")
                 Button("Sign out") { step = .signedOut }
                     .buttonStyle(.bordered)
             case .signingIn:
