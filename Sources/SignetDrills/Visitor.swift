@@ -15,7 +15,8 @@ struct Visitor: Sendable {
     let name: String
     let password: String
 
-    /// A made-up user of the test server.
+    // The made-up users of the test server.
+    static let ayu = Visitor(name: "ayu", password: "made-up-1")
     static let bima = Visitor(name: "bima", password: "made-up-2")
 
     /// Signs in on a page and returns the address that the server sends the browser to.

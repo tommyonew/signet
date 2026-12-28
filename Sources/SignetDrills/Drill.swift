@@ -1,5 +1,5 @@
-/// One attack, made twice in the same way: on the library as it ships, and on a version with the defence off.
-/// The second one is the control. If it doesn't succeed, the first one proves nothing.
+/// One or more attacks of the same kind. Each is made twice in the same way: on the library as it ships, and on a
+/// version with the defence off. The second one is the control. If it doesn't succeed, the first one proves nothing.
 struct Drill: Sendable {
     enum Version: Sendable {
         case real, weakened
@@ -14,29 +14,42 @@ struct Drill: Sendable {
         case unclear(String)
     }
 
+    struct Attack: Sendable {
+        let name: String
+        /// What stops the attack, for the report.
+        let defence: String
+        let make: @MainActor @Sendable (Version) async -> Outcome
+    }
+
     let id: String
-    let attack: String
-    /// What stops the attack, for the report.
-    let defence: String
+    let title: String
     /// What is different in the weakened version, for the report.
     let weakness: String
-    let make: @MainActor @Sendable (Version) async -> Outcome
+    let attacks: [Attack]
 }
 
 /// What a drill showed.
 struct Report: Sendable {
-    let drill: Drill
-    let real: Drill.Outcome
-    let control: Drill.Outcome
+    struct Result: Sendable {
+        let attack: Drill.Attack
+        let real: Drill.Outcome
+        let control: Drill.Outcome
+    }
 
-    var hasPassed: Bool { real == .refused && control == .succeeded }
+    let drill: Drill
+    let results: [Result]
+
+    var hasPassed: Bool {
+        !results.isEmpty && results.allSatisfy { $0.real == .refused && $0.control == .succeeded }
+    }
 
     var lines: [String] {
-        [
-            "\(drill.id)  \(drill.attack)",
-            "    \(Self.text(real, refused: "refused: \(drill.defence)", succeeded: "NOT REFUSED"))",
-            "    control, \(drill.weakness): \(Self.text(control, refused: "REFUSED, so this drill proves nothing", succeeded: "the attack succeeds"))",
-        ]
+        ["\(drill.id)  \(drill.title)"] + results.flatMap { result in
+            [
+                "    \(result.attack.name): \(Self.text(result.real, refused: "refused, \(result.attack.defence)", succeeded: "NOT REFUSED"))",
+                "        control, \(drill.weakness): \(Self.text(result.control, refused: "REFUSED, so this drill proves nothing", succeeded: "the attack succeeds"))",
+            ]
+        }
     }
 
     private static func text(_ outcome: Drill.Outcome, refused: String, succeeded: String) -> String {
@@ -50,9 +63,13 @@ struct Report: Sendable {
 
 extension Drill {
     /// Every drill, in the order of the list in the README.
-    static let all: [Drill] = [.oldAnswer]
+    static let all: [Drill] = [.forgedToken, .oldAnswer]
 
     func run() async -> Report {
-        await Report(drill: self, real: make(.real), control: make(.weakened))
+        var results: [Report.Result] = []
+        for attack in attacks {
+            await results.append(Report.Result(attack: attack, real: attack.make(.real), control: attack.make(.weakened)))
+        }
+        return Report(drill: self, results: results)
     }
 }
