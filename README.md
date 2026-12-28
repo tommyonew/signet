@@ -2,7 +2,7 @@
 
 Signet is a small iOS sign-in library with a demo app. It is being built to prove its security by attacking itself: one command will run eight attacks and show that each one is refused.
 
-**Where it stands:** the demo app signs a user in on the page of a test server, and one of the eight attacks, D3, is refused. The app doesn’t check the ID token yet, so it knows that somebody signed in but not who. It forgets the tokens when it closes.
+**Where it stands:** the demo app signs a user in on the page of a test server, and two of the eight attacks, D2 and D3, are refused. The app forgets the tokens when it closes.
 
 ## Try it
 
@@ -36,11 +36,13 @@ let client = SignetClient(settings: SignInSettings(
 
 // `browser` is SwiftUI’s `@Environment(\.webAuthenticationSession)`.
 let session = try await client.signIn(with: browser)
+// session.user is the server’s name for the user.
 ```
 
 - **The page** opens in the system’s browser, `ASWebAuthenticationSession`, so the app never sees the password. It shares no cookies with Safari, so each sign-in asks for the password again.
 - **Each sign-in has new secret values:** a PKCE key with `S256`, a `state` and a `nonce`, with 256 random bits each.
 - **An answer counts only if its `state` is the one of this sign-in.** The library checks that before it uses anything else in the answer, and otherwise sends nothing to the server.
+- **The ID token says who signed in, and the library checks it first.** It must be signed with ES256 by a key that the server publishes, and made by this server, for this app and for this sign-in, by its `nonce`. Its times must be right, and the two clocks may differ by 60 seconds. The library never takes the way of checking from the token.
 - **Codes and tokens** go to the server over `https` only, and never follow it to another address. A session, a token or an error never shows them when it is printed.
 
 ## The attacks
@@ -49,9 +51,10 @@ Each attack is made twice in the same way: on the library as it ships, which mus
 
 | Drill | Attack | What refuses it | The weakened version |
 | --- | --- | --- | --- |
-| D3 | Replays an old sign-in answer | Its `state` belongs to another sign-in | Uses the same secret values in every sign-in |
+| D2 | Sends an ID token that is unsigned, signed by another key, or meant for another app | The checks of the ID token | Takes the user’s name from the token without a check |
+| D3 | Replays an old sign-in answer: an old code, and an old ID token | Its `state`, and the `nonce` in the token, belong to another sign-in | Uses the same secret values in every sign-in |
 
-The attacks run in a separate drill build of the demo app, made with the release settings. They fill in the server’s page themselves, so no browser opens. The app’s own tests sign in through the real one. The weakened versions live in `Sources/SignetDrills`, and the normal app doesn’t contain them. The other seven attacks aren’t built yet.
+The attacks run in a separate drill build of the demo app, made with the release settings. They fill in the server’s page themselves, so no browser opens. The app’s own tests sign in through the real one. The weakened versions live in `Sources/SignetDrills`, and the normal app doesn’t contain them. The other six attacks aren’t built yet.
 
 ## What is where
 
@@ -73,7 +76,8 @@ The library, the app and the server use no third-party packages.
 It is a small Swift program for tests and the demo. It must never face the internet.
 
 - **Users:** they are made up: `ayu` with the password `made-up-1`, and `bima` with `made-up-2`.
-- **Codes:** a sign-in gives a code that works once, within 60 seconds, and only with the right PKCE verifier. The app swaps it for an ID token signed with ES256, an access token and a refresh token.
+- **Apps:** it knows the demo app and one made-up neighbour. D2 needs a real token that is meant for somebody else.
+- **Codes:** a sign-in gives a code that works once, within 60 seconds, and only for the app that asked for it, with the right PKCE verifier. The app swaps it for an ID token signed with ES256, an access token and a refresh token.
 - **Reach:** it listens on `127.0.0.1` only. The flag `--lan` opens it to the local network.
 - **Keys:** `make setup` makes a test authority and a certificate for `localhost` on your Mac. They last 90 days, stay in `certs` and are never committed. The authority’s own key is thrown away at once. The server keeps its TLS key in memory, not in your login Keychain, and it makes a new signing key each time it starts.
 - **Log:** one line for each request, with the address and the result, and never a code or a token.
