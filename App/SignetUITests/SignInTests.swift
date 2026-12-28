@@ -52,6 +52,17 @@ final class SignInTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["You are signed in."].waitForExistence(timeout: 30))
     }
 
+    func testTheAppShowsWhoSignedIn() {
+        openPage()
+
+        fill(password: "made-up-1")
+
+        XCTAssertTrue(app.staticTexts["User: ayu"].waitForExistence(timeout: 30))
+        app.buttons["Sign out"].tap()
+        XCTAssertTrue(app.staticTexts["You are signed out."].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["User: ayu"].exists)
+    }
+
     func testClosingThePageSignsNobodyIn() {
         openPage()
 
