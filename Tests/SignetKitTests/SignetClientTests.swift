@@ -191,4 +191,12 @@ struct HTTPSTests {
         let kept = stores.compactMap { $0 }.count
         #expect(kept == 0)
     }
+
+    @Test("gives up on a server that is silent or slow")
+    func timeLimits() {
+        let settings = URLSessionConfiguration.default
+        _ = HTTPS(settings: settings)
+        #expect(settings.timeoutIntervalForRequest <= 15)
+        #expect(settings.timeoutIntervalForResource <= 30)
+    }
 }
