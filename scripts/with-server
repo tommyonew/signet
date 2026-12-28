@@ -1,0 +1,26 @@
+#!/bin/bash
+# Runs a command while the test server runs on port 8443 of this Mac, and stops
+# the server afterwards. The server must have been built.
+# usage: scripts/with-server <command> [arguments]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[ $# -gt 0 ] || { echo "usage: scripts/with-server <command> [arguments]" >&2; exit 2; }
+
+log=build/live.log
+program="$(scripts/limit 60 swift build --package-path Server --show-bin-path)/signet-server"
+: >"$log"
+scripts/limit 3600 "$program" --port 8443 --certs certs >"$log" 2>&1 &
+server=$!
+trap '{ kill "$server" && wait "$server"; } 2>/dev/null || true' EXIT
+
+for _ in $(seq 100); do
+    grep -q '^Listening' "$log" && break
+    kill -0 "$server" 2>/dev/null || break
+    sleep 0.1
+done
+if ! grep -q '^Listening' "$log"; then
+    cat "$log" >&2
+    echo "The test server did not start. If \`make server\` is running, stop it first." >&2
+    exit 1
+fi
+"$@"

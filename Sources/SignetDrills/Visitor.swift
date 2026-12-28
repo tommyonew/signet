@@ -1,0 +1,41 @@
+import Foundation
+import SignetData
+import SignetDomain
+
+extension SignInSettings {
+    /// The test server on this Mac, which the simulator reaches as `localhost`.
+    static let testServer = SignInSettings(
+        issuer: "https://localhost:8443", clientID: "signet-demo", callback: "io.github.tommyonew.signet:/callback")
+}
+
+/// Somebody at the sign-in page. It fills in the form as a browser would, without a screen.
+struct Visitor: Sendable {
+    enum Problem: Error { case noPage, noForm, noAnswer }
+
+    let name: String
+    let password: String
+
+    /// A made-up user of the test server.
+    static let bima = Visitor(name: "bima", password: "made-up-2")
+
+    /// Signs in on a page and returns the address that the server sends the browser to.
+    func signIn(on page: URL) async throws -> URL {
+        let (html, shown) = try await HTTPS.shared.send(URLRequest(url: page))
+        guard (shown as? HTTPURLResponse)?.statusCode == 200 else { throw Problem.noPage }
+        let form = String(decoding: html, as: UTF8.self)
+        guard let ticket = form.firstMatch(of: /name="ticket" value="([A-Za-z0-9_-]+)"/)?.1,
+              var target = URLComponents(url: page, resolvingAgainstBaseURL: false) else { throw Problem.noForm }
+        target.query = nil
+        guard let address = target.url else { throw Problem.noForm }
+
+        var request = URLRequest(url: address)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(Form.write(["ticket": String(ticket), "user": name, "password": password]).utf8)
+        let (_, answer) = try await HTTPS.shared.send(request)
+        guard let answer = answer as? HTTPURLResponse, answer.statusCode == 303,
+              let next = answer.value(forHTTPHeaderField: "Location").flatMap({ URL(string: $0) })
+        else { throw Problem.noAnswer }
+        return next
+    }
+}

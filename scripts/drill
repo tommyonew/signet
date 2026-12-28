@@ -1,0 +1,50 @@
+#!/bin/bash
+# Makes every attack on the library, in the drill build of the app on one
+# simulator, against the test server on this Mac. Each attack is made twice:
+# the library must refuse it, and a weakened version must not.
+# The full logs are in build/.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# The drills that must be there. A drill that goes missing fails the run.
+wanted="D3"
+simulator="${SIMULATOR:-iPhone 17}"
+app=io.github.tommyonew.signet.drill
+
+fail() {
+    grep -hE 'error:|\*\* .* FAILED|^limit:' "$2" | sort -u | head -40 >&2 || tail -20 "$2" >&2
+    echo "make drill failed: $1. Full log: $2" >&2
+    exit 1
+}
+
+id="$(scripts/simulator-id "$simulator")"
+mkdir -p build
+scripts/setup
+scripts/simulator-ready "$id" >build/boot.log 2>&1 &
+boot=$!
+built=0
+{
+    scripts/limit "${BUILD_LIMIT:-600}" xcodebuild build \
+        -project App/Signet.xcodeproj -scheme SignetDrill -configuration Release \
+        -destination "platform=iOS Simulator,id=$id" -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES &&
+        scripts/limit "${BUILD_LIMIT:-600}" swift build --package-path Server --product signet-server
+} >build/drill-build.log 2>&1 || built=$?
+booted=0
+wait "$boot" || booted=$?
+[ "$built" -eq 0 ] || fail "a build stopped with $built" build/drill-build.log
+[ "$booted" -eq 0 ] || fail "the simulator did not start ($booted)" build/boot.log
+
+scripts/limit 120 xcrun simctl install "$id" build/DerivedData/Build/Products/Release-iphonesimulator/SignetDrill.app \
+    >build/drill.log 2>&1 || fail "the drill build could not be installed" build/drill.log
+ran=0
+scripts/with-server scripts/limit "${DRILL_LIMIT:-300}" xcrun simctl launch --console --terminate-running-process \
+    "$id" "$app" --run-drills >build/drill.log 2>&1 || ran=$?
+scripts/limit 30 xcrun simctl terminate "$id" "$app" >/dev/null 2>&1 || true
+
+grep -E '^(D[0-9]+  |    )' build/drill.log || true
+passed="$(sed -nE 's/^RESULT (D[0-9]+) passed$/\1/p' build/drill.log | tr '\n' ' ' | sed 's/ $//')"
+if [ "$ran" -ne 0 ] || [ "$passed" != "$wanted" ]; then
+    fail "wanted $wanted to pass, and these did: ${passed:-none} (simctl ended with $ran)" build/drill.log
+fi
+echo "$(wc -w <<<"$wanted" | tr -d ' ') of 8 drills are built, and all of them passed in the release build, on the $simulator simulator, iOS $(scripts/limit 60 xcrun simctl list devices --json |
+    jq -r --arg id "$id" '.devices | to_entries[] | select(any(.value[]; .udid == $id)) | .key | split("iOS-")[1] | gsub("-"; ".")')"

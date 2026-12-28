@@ -2,7 +2,7 @@
 
 Signet is a small iOS sign-in library with a demo app. It is being built to prove its security by attacking itself: one command will run eight attacks and show that each one is refused.
 
-**Where it stands:** a test server that signs users in, and an empty app that shows its name. The app can’t sign in yet, and there is no attack to run.
+**Where it stands:** the demo app signs a user in on the page of a test server, and one of the eight attacks, D3, is refused. The app doesn’t check the ID token yet, so it knows that somebody signed in but not who. It forgets the tokens when it closes.
 
 ## Try it
 
@@ -14,20 +14,59 @@ make test
 
 It makes the test certificates, builds the app, starts it on the simulator and runs every test. Each step has a time limit, and the logs are in `build`. The simulator stays on for the next run; `make simulator-off` shuts it down.
 
-`make server` starts the test server at `https://localhost:8443` until you press Ctrl-C.
+```sh
+make drill
+```
+
+It attacks the library in the same simulator and shows what happened.
+
+`make server` starts the test server at `https://localhost:8443` until you press Ctrl-C. Stop it before `make test` or `make drill`, because they start their own.
+
+**Your simulator will trust one more certificate authority:** both commands add the test authority from `certs`. `make setup` throws that authority’s key away, so nobody can sign anything else with it. Your Mac doesn’t trust it.
+
+## Sign in from an app
+
+```swift
+import SignetKit
+
+let client = SignetClient(settings: SignInSettings(
+    issuer: "https://localhost:8443",
+    clientID: "signet-demo",
+    callback: "io.github.tommyonew.signet:/callback"))
+
+// `browser` is SwiftUI’s `@Environment(\.webAuthenticationSession)`.
+let session = try await client.signIn(with: browser)
+```
+
+- **The page** opens in the system’s browser, `ASWebAuthenticationSession`, so the app never sees the password. It shares no cookies with Safari, so each sign-in asks for the password again.
+- **Each sign-in has new secret values:** a PKCE key with `S256`, a `state` and a `nonce`, with 256 random bits each.
+- **An answer counts only if its `state` is the one of this sign-in.** The library checks that before it uses anything else in the answer, and otherwise sends nothing to the server.
+- **Codes and tokens** go to the server over `https` only, and never follow it to another address. A session, a token or an error never shows them when it is printed.
+
+## The attacks
+
+Each attack is made twice in the same way: on the library as it ships, which must refuse it, and on a weakened version, where it must succeed. Without that second run, the first one would prove nothing.
+
+| Drill | Attack | What refuses it | The weakened version |
+| --- | --- | --- | --- |
+| D3 | Replays an old sign-in answer | Its `state` belongs to another sign-in | Uses the same secret values in every sign-in |
+
+The attacks run in a separate drill build of the demo app, made with the release settings. They fill in the server’s page themselves, so no browser opens. The app’s own tests sign in through the real one. The weakened versions live in `Sources/SignetDrills`, and the normal app doesn’t contain them. The other seven attacks aren’t built yet.
 
 ## What is where
 
 | Folder | What it holds |
 | --- | --- |
 | `Sources/SignetDomain` | The rules of sign-in, without network, Keychain or screen |
-| `Sources/SignetData` | The network, the Keychain and the readings from the phone |
+| `Sources/SignetData` | The network, and later the Keychain and the readings from the phone |
 | `Sources/SignetKit` | What an app imports |
+| `Sources/SignetDrills` | The attacks and the weakened versions, for the drill build only |
+| `Tests` | The library’s tests |
 | `App` | The demo app and its tests |
 | `Server` | The test server and its tests |
 | `scripts` | What `make` runs |
 
-The three library layers are still empty. The library, the app and the server use no third-party packages.
+The library, the app and the server use no third-party packages.
 
 ## The test server
 
@@ -42,7 +81,7 @@ It is a small Swift program for tests and the demo. It must never face the inter
 ## What was tested, and on what
 
 - Built with Xcode 27.3 (27C47) and Swift 6.4.4.
-- The server was tested on a Mac with macOS 26.6.2.
-- The app was tested on the iPhone 17 simulator with iOS 27.3, the one version installed. The app is built for iOS 17 or later, but no earlier version was tested.
+- The server and the library’s rules were tested on a Mac with macOS 26.6.2.
+- The app and the drill were tested on the iPhone 17 simulator with iOS 27.3, the one version installed. The app is built for iOS 17 or later, but no earlier version was tested.
 - Nothing was tested on a real iPhone.
 - The GitHub Actions file, `.github/workflows/checks.yml`, has never run. It is unproven until the first push.

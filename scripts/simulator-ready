@@ -1,0 +1,10 @@
+#!/bin/bash
+# Starts a simulator and makes it trust the test authority from certs/. That
+# authority's key is gone, so nobody can use this trust for anything else.
+# usage: scripts/simulator-ready <id>
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+id="${1:?usage: scripts/simulator-ready <id>}"
+scripts/limit "${BOOT_LIMIT:-600}" xcrun simctl bootstatus "$id" -b
+scripts/limit 60 xcrun simctl keychain "$id" add-root-cert certs/ca.pem

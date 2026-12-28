@@ -1,8 +1,8 @@
 #!/bin/bash
-# Runs every test and says how many passed, and on what: the server's tests on
-# this Mac, the app's tests on one simulator. Parts that don't depend on each
-# other run side by side, but never two builds of the app. The simulator stays
-# on for the next run.
+# Runs every test and says how many passed, and on what: the server's and the
+# library's tests on this Mac, the app's tests on one simulator. Parts that
+# don't depend on each other run side by side, but never two builds. The
+# simulator stays on for the next run.
 # The full logs are in build/.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -16,6 +16,18 @@ fail() {
     exit 1
 }
 
+# Reads the log of a Swift package's tests.
+report() {
+    local name="$1" log="$2" passed
+    passed="$(sed -nE 's/.*Test run with ([1-9][0-9]*) tests? .*passed.*/\1/p' "$log")"
+    [ -n "$passed" ] || fail "no $name test ran" "$log"
+    # The line above also counts tests that were switched off, cancelled or allowed to fail.
+    if grep -E '^[^[:alnum:]]+(Test|Suite) .* (skipped|was cancelled|recorded a known issue)' "$log" >&2; then
+        fail "a $name test was skipped, cancelled or allowed to fail" "$log"
+    fi
+    echo "$passed $name tests passed on this Mac, macOS $(sw_vers -productVersion)"
+}
+
 id="$(scripts/simulator-id "$simulator")"
 mkdir -p build
 scripts/setup
@@ -26,38 +38,41 @@ common=(
     -destination "platform=iOS Simulator,id=$id"
     -derivedDataPath build/DerivedData
 )
+limit="${BUILD_LIMIT:-600}"
 
-scripts/limit "${BOOT_LIMIT:-600}" xcrun simctl bootstatus "$id" -b >build/boot.log 2>&1 &
+scripts/simulator-ready "$id" >build/boot.log 2>&1 &
 boot=$!
 built=0
-scripts/limit "${BUILD_LIMIT:-600}" xcodebuild build-for-testing "${common[@]}" >build/build.log 2>&1 || built=$?
+{
+    scripts/limit "$limit" xcodebuild build-for-testing "${common[@]}" &&
+        scripts/limit "$limit" swift build --build-tests --package-path Server &&
+        scripts/limit "$limit" swift build --build-tests
+} >build/build.log 2>&1 || built=$?
 booted=0
 wait "$boot" || booted=$?
-[ "$built" -eq 0 ] || fail "the build stopped with $built" build/build.log
+[ "$built" -eq 0 ] || fail "a build stopped with $built" build/build.log
 [ "$booted" -eq 0 ] || fail "the simulator did not start ($booted)" build/boot.log
 
-scripts/limit "${TEST_LIMIT:-600}" swift test --package-path Server >build/server.log 2>&1 &
+limit="${TEST_LIMIT:-600}"
+scripts/limit "$limit" swift test --skip-build --package-path Server >build/server.log 2>&1 &
 server=$!
+scripts/limit "$limit" swift test --skip-build >build/library.log 2>&1 &
+library=$!
 tested=0
-scripts/limit "${TEST_LIMIT:-600}" xcodebuild test-without-building "${common[@]}" \
+scripts/with-server scripts/limit "$limit" xcodebuild test-without-building "${common[@]}" \
     -resultBundlePath "$result" \
     -parallel-testing-enabled NO \
     -collect-test-diagnostics never \
     >build/test.log 2>&1 || tested=$?
-served=0
+served=0 shelved=0
 wait "$server" || served=$?
+wait "$library" || shelved=$?
 [ "$served" -eq 0 ] || fail "a server test failed or never ended ($served)" build/server.log
+[ "$shelved" -eq 0 ] || fail "a library test failed or never ended ($shelved)" build/library.log
 [ "$tested" -eq 0 ] || fail "an app test failed or never ended ($tested)" build/test.log
 
-passed="$(sed -nE 's/.*Test run with ([1-9][0-9]*) tests? .*passed.*/\1/p' build/server.log)"
-[ -n "$passed" ] || fail "no server test ran" build/server.log
-# The line above also counts tests that were switched off, cancelled or allowed to fail.
-unproven='^[^[:alnum:]]+(Test|Suite) .* (skipped|was cancelled|recorded a known issue)'
-if grep -E "$unproven" build/server.log >&2; then
-    fail "a server test was skipped, cancelled or allowed to fail" build/server.log
-fi
-echo "$passed server tests passed on this Mac, macOS $(sw_vers -productVersion)"
-
+report server build/server.log
+report library build/library.log
 scripts/limit 60 xcrun xcresulttool get test-results summary --path "$result" --compact 2>build/summary.log |
     jq -er '
         if .result == "Passed" and .passedTests > 0 and .failedTests == 0 and .skippedTests == 0

@@ -19,6 +19,7 @@ jobs:
           persist-credentials: false
       - run: xcodebuild -version && swift --version
       - run: make test
+      - run: make drill
       - name: Show the logs
         if: failure()
         run: tail -n 200 build/*.log
