@@ -30,13 +30,7 @@ package struct TokenRequest: Sendable {
             "code_verifier": proof.verifier,
         ]).utf8)
 
-        let body: Data, response: URLResponse
-        do {
-            (body, response) = try await send(request)
-        } catch {
-            throw Task.isCancelled ? .cancelled : .serverNotReached
-        }
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw .refusedByServer }
+        let body = try await HTTPS.body(of: request, send: send)
         // The decoder's own error could quote the answer, so it goes no further.
         guard let answer = try? JSONDecoder().decode(Answer.self, from: body),
               answer.token_type.lowercased() == "bearer",
