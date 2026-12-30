@@ -1,0 +1,69 @@
+import Foundation
+import SignetData
+import SignetDomain
+import SignetKit
+
+extension Drill {
+    /// Somebody attaches a debugger to the running app and can read its memory, with the tokens in it. The server ends the
+    /// session as soon as it hears of that. `scripts/drill` attaches a real debugger, and the library reads the real sign.
+    static let debugger = Drill(
+        id: "D7", title: "Attaches a debugger to the release build", weakness: "on a server that ignores the report",
+        attacks: [Attack(name: "a debugger", defence: "the server ended the session and wants a new sign-in", make: attach)])
+
+    @MainActor
+    private static func attach(_ version: Version) async -> Outcome {
+        let settings = version == .real ? SignInSettings.testServer : .forgetfulServer
+        let phone = ModelPhone()
+        // As every app gets it, with the signs of this device.
+        let client = SignetClient(settings: settings, vault: Vault(settings: settings, store: phone), send: HTTPS.app.send)
+        let session: Session
+        do throws(SignInError) {
+            session = try await client.signIn { page, _ in try await Visitor.ayu.signIn(on: page) }
+            if version == .real {
+                guard !client.device.hasDebugger else { return .unclear("a debugger was there from the start") }
+                guard try await session.transfer(on: settings) else { return .unclear("the server didn't do it without a debugger either") }
+            }
+        } catch {
+            return .unclear("Ayu couldn't sign in and use the app without a debugger: \(error)")
+        }
+        guard await debuggerComes(to: client) else { return .unclear("no debugger came, or the library doesn't see it") }
+
+        do throws(SignInError) {
+            return try await session.transfer(on: settings) ? .succeeded : .unclear("the server gave another answer")
+        } catch .newSignInNeeded {
+        } catch {
+            return .unclear("stopped by something else: \(error)")
+        }
+
+        // Whoever sits in the debugger may have the tokens, so nothing of this session may go on.
+        guard await phone.contents.isEmpty else { return .unclear("the phone still keeps a token of the ended session") }
+        do throws(SignInError) {
+            _ = try await session.accessToken()
+            return .unclear("the session goes on")
+        } catch .newSignInNeeded {
+        } catch {
+            return .unclear("the session ended for another reason: \(error)")
+        }
+        do throws(SignInError) {
+            let again = try await client.signIn { page, _ in try await Visitor.ayu.signIn(on: page) }
+            return again.user == Visitor.ayu.name ? .refused : .unclear("somebody else is signed in")
+        } catch {
+            return .unclear("Ayu can't sign in again: \(error)")
+        }
+    }
+
+    /// Asks `scripts/drill` for a debugger, unless there is one, and waits until the library sees it. It stays until the app ends.
+    @MainActor
+    private static func debuggerComes(to client: SignetClient) async -> Bool {
+        if !client.device.hasDebugger {
+            print("DEBUGGER WANTED \(getpid())")
+            // Otherwise the line would wait in the app until there are more.
+            fflush(nil)
+        }
+        for _ in 1...600 {
+            if client.device.hasDebugger { return true }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return false
+    }
+}

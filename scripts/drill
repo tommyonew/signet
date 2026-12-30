@@ -48,6 +48,10 @@ wait "$boot" || booted=$?
 
 scripts/limit 120 xcrun simctl install "$id" build/DerivedData/Build/Products/Release-iphonesimulator/SignetDrill.app \
     >build/drill.log 2>&1 || fail "the drill build could not be installed" build/drill.log
+# D7 needs a debugger on the running app. The app says when, and the debugger ends with it.
+scripts/limit "${DRILL_LIMIT:-300}" scripts/attach-when-asked build/drill.log >build/debugger.log 2>&1 &
+debugger=$!
+trap 'kill "$debugger" 2>/dev/null || true' EXIT
 ran=0
 scripts/with-server --for-drills scripts/limit "${DRILL_LIMIT:-300}" xcrun simctl launch --console --terminate-running-process \
     "$id" "$app" --run-drills >build/drill.log 2>&1 || ran=$?

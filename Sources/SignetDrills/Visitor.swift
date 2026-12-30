@@ -9,7 +9,8 @@ extension SignInSettings {
         // `make setup` makes new keys on every Mac, and the app's build puts their pins into its `Info.plist`.
         pins: Set((Bundle.main.object(forInfoDictionaryKey: "SignetPins") as? String ?? "").split(separator: " ").map(String.init)))
 
-    /// A second test server with one defence off: it accepts a refresh token again and again.
+    /// A second test server with two defences off: it accepts a refresh token again and again, and it does the sensitive
+    /// action whatever a phone reports about itself.
     static let forgetfulServer = SignInSettings(
         issuer: "https://localhost:8444", clientID: testServer.clientID, callback: testServer.callback, pins: testServer.pins)
 }

@@ -60,8 +60,8 @@ struct Report: Sendable {
 }
 
 extension Drill {
-    /// Every drill, in the order of the list in the README.
-    static let all: [Drill] = [.otherCertificate, .forgedToken, .oldAnswer, .stolenToken, .newFace]
+    /// Every drill, in the order of the list in the README. In D7 a debugger comes and stays, so it is the last one.
+    static let all: [Drill] = [.otherCertificate, .forgedToken, .oldAnswer, .stolenToken, .newFace, .changedPhone, .debugger]
 
     func run() async -> Report {
         var results: [Report.Result] = []
