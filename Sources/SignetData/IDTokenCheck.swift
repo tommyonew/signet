@@ -16,7 +16,7 @@ package struct IDTokenCheck: IDTokenReader {
     }
 
     /// The user that the token names, if the token is right.
-    package func user(in token: String, nonce: String) async throws(SignInError) -> String {
+    package func user(in token: String, nonce: String?) async throws(SignInError) -> String {
         let body = try await HTTPS.body(of: URLRequest(url: try settings.address("keys")), send: send)
         guard let list = StrictJSON.read(KeyList.self, from: body) else { throw .unreadableAnswer }
         return try IDTokenRules(issuer: settings.issuer, clientID: settings.clientID)

@@ -37,6 +37,9 @@ package protocol ItemStore: Sendable {
     func open(_ name: String, reason: String) async throws(ItemError) -> Data
     /// Whether there is such an item. The phone asks for nothing.
     func holds(_ name: String) async -> Bool
+    /// Puts an item in the place of an older one. If there is none any more, it adds nothing and says `.missing`. Nothing
+    /// else can happen to the item in between.
+    func replace(_ item: Data, as name: String, lock: ItemLock) async throws(ItemError)
     /// Afterwards there is no such item, whether there was one or not.
     func remove(_ name: String) async throws(ItemError)
 }
@@ -62,6 +65,19 @@ package struct Vault: Sendable {
         do throws(ItemError) {
             try await store.add(Data(token.utf8), as: name, lock: lock)
             return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Stores the token of a refresh, and says whether that worked. If the phone doesn't hold the older one any more, the
+    /// user has signed out, or a face was added. Then a new token must not bring the sign-in back.
+    package func renew(_ token: String) async throws(SignInError) -> Bool {
+        do throws(ItemError) {
+            try await store.replace(Data(token.utf8), as: name, lock: lock)
+            return true
+        } catch .missing {
+            throw .nothingStored
         } catch {
             return false
         }

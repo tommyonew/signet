@@ -6,13 +6,22 @@ import Security
 package struct Keychain: ItemStore {
     /// Keeps the items of this library apart from the app's own.
     private static let service = "SignetKit"
+    /// One change at a time.
+    private static let changes = DispatchQueue(label: "SignetKit.Keychain", qos: .userInitiated)
 
     package init() {}
 
     package func add(_ item: Data, as name: String, lock: ItemLock) async throws(ItemError) {
-        let status = await Self.away {
-            Self.newItem(item, as: name, lock: lock).map { SecItemAdd($0 as CFDictionary, nil) } ?? errSecParam
+        guard await Self.away(on: Self.changes, { Self.put(item, as: name, lock: lock) }) == errSecSuccess else { throw .refused }
+    }
+
+    package func replace(_ item: Data, as name: String, lock: ItemLock) async throws(ItemError) {
+        let status = await Self.away(on: Self.changes) {
+            guard Self.isThere(SecItemCopyMatching(Self.question(name, reason: nil) as CFDictionary, nil)) else { return errSecItemNotFound }
+            let status = SecItemDelete(Self.query(name) as CFDictionary)
+            return Self.isGone(status) ? Self.put(item, as: name, lock: lock) : errSecDuplicateItem
         }
+        guard status != errSecItemNotFound else { throw .missing }
         guard status == errSecSuccess else { throw .refused }
     }
 
@@ -32,8 +41,12 @@ package struct Keychain: ItemStore {
     }
 
     package func remove(_ name: String) async throws(ItemError) {
-        let status = await Self.away { SecItemDelete(Self.query(name) as CFDictionary) }
+        let status = await Self.away(on: Self.changes) { SecItemDelete(Self.query(name) as CFDictionary) }
         guard Self.isGone(status) else { throw .refused }
+    }
+
+    private static func put(_ item: Data, as name: String, lock: ItemLock) -> OSStatus {
+        newItem(item, as: name, lock: lock).map { SecItemAdd($0 as CFDictionary, nil) } ?? errSecParam
     }
 
     // What the Keychain's answers mean, apart from the calls, so that a test on a Mac can check them.
@@ -80,10 +93,12 @@ package struct Keychain: ItemStore {
         ]
     }
 
-    /// Runs a call on a thread of its own, because it blocks for as long as the phone asks for a face.
-    private static func away<Value: Sendable>(_ call: @escaping @Sendable () -> Value) async -> Value {
+    /// Runs a call on another thread, because it blocks, for as long as the phone asks for a face.
+    private static func away<Value: Sendable>(
+        on queue: DispatchQueue = .global(qos: .userInitiated), _ call: @escaping @Sendable () -> Value
+    ) async -> Value {
         await withCheckedContinuation { done in
-            DispatchQueue.global(qos: .userInitiated).async { done.resume(returning: call()) }
+            queue.async { done.resume(returning: call()) }
         }
     }
 }

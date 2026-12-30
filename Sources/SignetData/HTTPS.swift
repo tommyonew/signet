@@ -26,14 +26,18 @@ package struct HTTPS: Sendable {
 
     /// Sends a request and gives the body of the answer, if the server agreed.
     static func body(of request: URLRequest, send: Send) async throws(SignInError) -> Data {
-        let body: Data, response: URLResponse
+        let (status, body) = try await answer(to: request, send: send)
+        guard status == 200 else { throw .refusedByServer }
+        return body
+    }
+
+    static func answer(to request: URLRequest, send: Send) async throws(SignInError) -> (status: Int?, body: Data) {
         do {
-            (body, response) = try await send(request)
+            let (body, response) = try await send(request)
+            return ((response as? HTTPURLResponse)?.statusCode, body)
         } catch {
             throw Task.isCancelled ? .cancelled : .serverNotReached
         }
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw .refusedByServer }
-        return body
     }
 }
 
