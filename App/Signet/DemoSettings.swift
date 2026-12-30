@@ -40,7 +40,7 @@ extension SignInError {
         case .answerFromAnotherSignIn: "This answer belongs to another sign-in, so it was refused. Please try again."
         case .unreadableAnswer: "The server’s answer makes no sense, so it was refused."
         case .untrustedIDToken: "The server’s proof of who you are was refused. If this happens again, check the date and time on this iPhone."
-        case .refusedByServer: "The server refused the sign-in."
+        case .refusedByServer: "The server doesn’t accept your sign-in."
         case .serverNotReached: "The server can’t be reached."
         case .untrustedServer: "This isn’t the server that this app knows, so the app sent it nothing. Somebody may be listening in on this network, or the date on this iPhone is wrong."
         case .untrustedServerAtSignIn: "This isn’t the server that this app knows, so you aren’t signed in. The page where you typed your password may have been a wrong one too. Please change your password from another network."

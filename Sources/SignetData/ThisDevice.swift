@@ -11,9 +11,11 @@ package struct ThisDevice: DeviceSigns {
         "/Library/MobileSubstrate/MobileSubstrate.dylib", "/usr/lib/libhooker.dylib", "/usr/lib/libellekit.dylib",
         "/usr/sbin/frida-server", "/private/var/lib/apt", "/private/var/lib/cydia", "/etc/apt", "/usr/sbin/sshd", "/bin/bash",
     ]
-    /// Parts of the names of injected libraries, in lower case.
+    /// Parts of the names of injected libraries, in lower case. They are long enough to leave `BlackFriday.framework` alone,
+    /// because an app's own libraries are looked at too.
     private static let toolLibraries = [
-        "substrate", "substitute", "ellekit", "libhooker", "tweakinject", "frida", "cynject", "sslkillswitch", "/var/jb/",
+        "mobilesubstrate", "cydiasubstrate", "libsubstrate", "substrateloader", "substrateinserter", "libsubstitute",
+        "substitute-", "ellekit", "libhooker", "tweakinject", "fridagadget", "frida-", "libfrida", "cynject", "sslkillswitch", "/var/jb/",
     ]
 
     package init() {}
@@ -24,7 +26,9 @@ package struct ThisDevice: DeviceSigns {
     }
 
     package var leavesItsSandbox: Bool {
-        let place = URL(filePath: "/private/\(UUID().uuidString)")
+        // The folder belongs to the user that every app runs as, so only the sandbox forbids this. The folders above it are
+        // on a volume that nobody can write to, and a write there would fail on a jailbroken phone too.
+        let place = URL(filePath: "/private/var/mobile/\(UUID().uuidString)")
         guard (try? Data().write(to: place, options: .withoutOverwriting)) != nil else { return false }
         try? FileManager.default.removeItem(at: place)
         return true

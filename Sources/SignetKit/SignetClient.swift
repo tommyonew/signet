@@ -33,8 +33,9 @@ public struct Session: Sendable, Hidden {
     /// Sends a request to your server, only if its key is one that the app knows. The request gets the access token and a
     /// report of what the library saw on this phone. The server decides what the phone may do.
     ///
-    /// Every answer comes back, whatever its status is, but for two: `newSignInNeeded` and `deviceRefused` are thrown. If the
-    /// server doesn't take the access token any more, the request goes out a second time with a new one.
+    /// Every answer comes back, whatever its status is, but for three refusals. `newSignInNeeded` and `deviceRefused` are
+    /// thrown at once. If the server doesn't take the access token any more, the request goes out a second time with a new
+    /// one. Only if the server refuses that one too, this throws `refusedByServer`.
     /// - Parameter request: its address must be on the same server as `SignInSettings.issuer`, or this throws
     ///   `unusableSettings`. A body belongs in `httpBody`.
     public func send(_ request: URLRequest) async throws(SignInError) -> ServerAnswer {

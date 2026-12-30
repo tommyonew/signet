@@ -55,6 +55,8 @@ actor CurrentSession {
             let token = try await vault.token(reason: reason)
             // If the session is still running, its token is this one or a newer one, so it goes on.
             let running = await keeper?.isOver == false ? keeper : nil
+            // One that the server has ended may still delete its stored sign-in. That must not go on under the next one.
+            if running == nil { await keeper?.finish() }
             // The user has signed out, or signed in again, while the phone waited for a face.
             guard changes == 0 else { throw .sessionEnded }
             let current = running ?? begin(token)

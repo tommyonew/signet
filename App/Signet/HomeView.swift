@@ -16,6 +16,8 @@ struct HomeView: View {
     /// What became of the sensitive action.
     @State private var result = ""
     @State private var isTransferring = false
+    /// Counts the sign-outs, so that a late answer doesn't show up in the next session.
+    @State private var signOuts = 0
 
     /// One for as long as the app runs, also when SwiftUI makes this view again.
     private static let client = SignetClient(settings: .demo)
@@ -63,19 +65,14 @@ struct HomeView: View {
     private var signOutButton: some View {
         Button("Sign out") {
             step = .starting
+            signOuts += 1
+            isTransferring = false
             run { () throws(SignInError) in
                 try await client.signOut()
                 return .signedOut
             }
         }
         .buttonStyle(.bordered)
-    }
-
-    private var isSignedIn: Bool {
-        switch step {
-        case .signedIn, .unlocked: true
-        default: false
-        }
     }
 
     private var message: String {
@@ -113,17 +110,22 @@ struct HomeView: View {
         guard let request = URLRequest.transfer else { return }
         result = ""
         isTransferring = true
+        let before = signOuts
         Task {
-            defer { isTransferring = false }
+            let text: String, next: Step?
             do throws(SignInError) {
                 let status = try await session.send(request).status
-                result = status == 200 ? "The server did it. No money moved, because this is a test." : "The server didn’t do it (\(status))."
+                text = status == 200 ? "The server did it. No money moved, because this is a test." : "The server didn’t do it (\(status))."
+                next = nil
             } catch {
-                // If the user is signing out, that is why the session ended.
-                guard isSignedIn else { return }
-                result = error.message
-                if error.endsTheSession { step = .failed(error, isStored: await client.hasStoredSignIn) }
+                text = error.message
+                next = error.endsTheSession ? .failed(error, isStored: await client.hasStoredSignIn) : nil
             }
+            // If the user has signed out meanwhile, this isn't about the session on the screen any more.
+            guard signOuts == before else { return }
+            isTransferring = false
+            result = text
+            if let next { step = next }
         }
     }
 
