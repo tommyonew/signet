@@ -18,34 +18,52 @@ package struct Keychain: ItemStore {
 
     package func open(_ name: String, reason: String) async throws(ItemError) -> Data {
         let (status, item) = await Self.away {
-            let context = LAContext()
-            context.localizedReason = reason
-            var query = Self.query(name), found: CFTypeRef?
-            query[kSecUseAuthenticationContext] = context
-            query[kSecReturnData] = true
-            let status = SecItemCopyMatching(query as CFDictionary, &found)
+            var found: CFTypeRef?
+            let status = SecItemCopyMatching(Self.question(name, reason: reason) as CFDictionary, &found)
             return (status, found as? Data)
         }
-        guard status != errSecItemNotFound else { throw .missing }
-        guard status == errSecSuccess, let item else { throw .closed(status) }
+        if let problem = Self.problem(opening: status) { throw problem }
+        guard let item else { throw .closed(status) }
         return item
     }
 
     package func holds(_ name: String) async -> Bool {
-        let status = await Self.away {
-            let context = LAContext()
-            context.interactionNotAllowed = true
-            var query = Self.query(name)
-            query[kSecUseAuthenticationContext] = context
-            return SecItemCopyMatching(query as CFDictionary, nil)
-        }
-        // The item is there, but the phone would have to ask for a face to open it.
-        return status == errSecSuccess || status == errSecInteractionNotAllowed
+        Self.isThere(await Self.away { SecItemCopyMatching(Self.question(name, reason: nil) as CFDictionary, nil) })
     }
 
     package func remove(_ name: String) async throws(ItemError) {
         let status = await Self.away { SecItemDelete(Self.query(name) as CFDictionary) }
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw .refused }
+        guard Self.isGone(status) else { throw .refused }
+    }
+
+    // What the Keychain's answers mean, apart from the calls, so that a test on a Mac can check them.
+
+    package static func problem(opening status: OSStatus) -> ItemError? {
+        switch status {
+        case errSecSuccess: nil
+        case errSecItemNotFound: .missing
+        default: .closed(status)
+        }
+    }
+
+    /// An item that would need a face to open is there too.
+    package static func isThere(_ status: OSStatus) -> Bool { status == errSecSuccess || status == errSecInteractionNotAllowed }
+
+    package static func isGone(_ status: OSStatus) -> Bool { status == errSecSuccess || status == errSecItemNotFound }
+
+    /// Asks for an item. With a reason, the phone may ask the user, and gives the content. Without one, it only says
+    /// whether the item is there.
+    package static func question(_ name: String, reason: String?) -> [CFString: Any] {
+        let context = LAContext()
+        var query = query(name)
+        query[kSecUseAuthenticationContext] = context
+        if let reason {
+            context.localizedReason = reason
+            query[kSecReturnData] = true
+        } else {
+            context.interactionNotAllowed = true
+        }
+        return query
     }
 
     /// What the Keychain gets for a new item, or nil if there is no such lock.

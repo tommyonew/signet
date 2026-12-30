@@ -80,7 +80,7 @@ public struct SignetClient: Sendable {
         let tokens = try await TokenRequest(settings: settings, send: send).tokens(for: code, proof: attempt.values.proof)
         let user = try await reader.user(in: tokens.id, nonce: attempt.values.nonce)
         // Only now is it clear who signed in, so nothing is stored before.
-        return Session(user: user, isKept: await vault.keep(tokens.refresh), tokens: tokens)
+        return Session(user: user, isKept: try await vault.keep(tokens.refresh), tokens: tokens)
     }
 
     /// Whether the phone keeps a sign-in of an earlier start of the app. It asks the user for nothing.

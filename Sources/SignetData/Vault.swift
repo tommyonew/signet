@@ -56,10 +56,10 @@ package struct Vault: Sendable {
 
     /// Stores a token in the place of the one before it, and says whether that worked. If the phone can't lock it as
     /// it should be, the token isn't stored at all.
-    package func keep(_ token: String) async -> Bool {
+    package func keep(_ token: String) async throws(SignInError) -> Bool {
+        // First of all the old token goes. It may belong to somebody else, so it must not outlive this sign-in.
+        try await forget()
         do throws(ItemError) {
-            // First of all the old token goes. It may belong to somebody else, so it must not outlive this sign-in.
-            try await store.remove(name)
             try await store.add(Data(token.utf8), as: name, lock: lock)
             return true
         } catch {
