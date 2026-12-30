@@ -1,13 +1,14 @@
 #!/bin/bash
 # Runs a command while the test server runs on port 8443 of this Mac, and stops
-# the server afterwards. The server must have been built. A drill also needs a
-# second server on port 8444, with one defence off.
-# usage: scripts/with-server [--and-weakened] <command> [arguments]
+# the server afterwards. The server must have been built. The drills also need a
+# second server on port 8444, with one defence off, and the first one must also
+# answer on port 8445, with a certificate that the app doesn't know.
+# usage: scripts/with-server [--for-drills] <command> [arguments]
 set -euo pipefail
 cd "$(dirname "$0")/.."
-weakened=0
-[ "${1:-}" != --and-weakened ] || { weakened=1; shift; }
-[ $# -gt 0 ] || { echo "usage: scripts/with-server [--and-weakened] <command> [arguments]" >&2; exit 2; }
+drills=0
+[ "${1:-}" != --for-drills ] || { drills=1; shift; }
+[ $# -gt 0 ] || { echo "usage: scripts/with-server [--for-drills] <command> [arguments]" >&2; exit 2; }
 
 # Asking Swift for this path would wait for the server's tests, if they are running.
 program=Server/.build/debug/signet-server
@@ -31,6 +32,10 @@ start() {
     exit 1
 }
 
-start build/live.log --port 8443
-[ "$weakened" -eq 0 ] || start build/weakened.log --port 8444 --accept-spent-tokens
+if [ "$drills" -eq 0 ]; then
+    start build/live.log --port 8443
+else
+    start build/live.log --port 8443 --impostor-port 8445
+    start build/weakened.log --port 8444 --accept-spent-tokens
+fi
 "$@"

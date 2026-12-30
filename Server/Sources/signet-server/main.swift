@@ -11,10 +11,17 @@ func stop(_ problem: String) -> Never {
 guard let arguments = Arguments(Array(CommandLine.arguments.dropFirst())) else { stop(Arguments.usage) }
 
 do {
-    let identity = try TLSIdentity(folder: URL(filePath: arguments.folder))
+    let folder = URL(filePath: arguments.folder), identity = try TLSIdentity(folder: folder)
     let settings = Settings(issuer: "https://localhost:\(arguments.port)", noticesReuse: arguments.noticesReuse)
+    let server = IdentityServer(settings: settings)
+    if let impostorPort = arguments.impostorPort {
+        // The same server, so a token that was sent here is spent there too. That is how the drill sees whether one was sent.
+        let impostor = try HTTPSListener(
+            server: server, identity: TLSIdentity(folder: folder, name: .other), port: impostorPort, log: { print("impostor: \($0)") })
+        print("An impostor answers on https://localhost:\(try await impostor.start())")
+    }
     let listener = try HTTPSListener(
-        server: IdentityServer(settings: settings), identity: identity,
+        server: server, identity: identity,
         port: arguments.port, reach: arguments.reach, log: { print($0) })
     let port = try await listener.start()
     print("Listening on https://localhost:\(port), \(arguments.reach == .thisMac ? "on this Mac only" : "OPEN TO THE LOCAL NETWORK")\(arguments.noticesReuse ? "" : ", WITHOUT A DEFENCE")")

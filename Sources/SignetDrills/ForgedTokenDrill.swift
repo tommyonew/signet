@@ -7,7 +7,8 @@ import SignetKit
 extension SignInSettings {
     /// Another app of the same test server.
     static let neighbour = SignInSettings(
-        issuer: testServer.issuer, clientID: "signet-neighbour", callback: "io.github.tommyonew.neighbour:/callback")
+        issuer: testServer.issuer, clientID: "signet-neighbour", callback: "io.github.tommyonew.neighbour:/callback",
+        pins: testServer.pins)
 }
 
 extension Drill {
@@ -32,7 +33,7 @@ extension Drill {
                     let attempt = try SignInAttempt(
                         settings: .neighbour, values: SignInValues(state: "any", nonce: nonce, proof: SignInValues().proof))
                     let code = try await attempt.code(from: Visitor.bima.signIn(on: attempt.page))
-                    let tokens = try await TokenRequest(settings: .neighbour, send: HTTPS.shared.send)
+                    let tokens = try await TokenRequest(settings: .neighbour, send: HTTPS.app.send)
                         .tokens(for: code, proof: attempt.values.proof)
                     return try ForgedToken(tokens.id)
                 }

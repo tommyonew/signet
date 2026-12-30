@@ -24,7 +24,7 @@ extension Drill {
         case .weakened: Vault(settings: .testServer, store: phone, lock: .anyFace)
         }
         // Another start of the app, with nothing in memory.
-        let client = SignetClient(settings: .testServer, vault: vault, send: HTTPS.shared.send)
+        let client = SignetClient(settings: .testServer, vault: vault, send: HTTPS.app.send)
         do throws(SignInError) {
             guard try await signInAndUnlock(vault) else { return .unclear("the phone kept something else") }
         } catch {
@@ -52,7 +52,7 @@ extension Drill {
     /// Whether Ayu can sign in, and open the stored sign-in in the next start of the app.
     @MainActor
     private static func signInAndUnlock(_ vault: Vault) async throws(SignInError) -> Bool {
-        func start() -> SignetClient { SignetClient(settings: .testServer, vault: vault, send: HTTPS.shared.send) }
+        func start() -> SignetClient { SignetClient(settings: .testServer, vault: vault, send: HTTPS.app.send) }
         let session = try await start().signIn { page, _ in try await Visitor.ayu.signIn(on: page) }
         guard session.isKept else { return false }
         return try await start().unlock(reason: "Drill").user == Visitor.ayu.name

@@ -8,7 +8,7 @@ enum TokenAnswer {
     /// Lets every request through, and puts something else in the place of the token answer.
     static func changed(by change: @escaping @Sendable (Data) async throws -> Data) -> HTTPS.Send {
         { request in
-            let (body, response) = try await HTTPS.shared.send(request)
+            let (body, response) = try await HTTPS.app.send(request)
             guard request.url?.path() == "/token" else { return (body, response) }
             return (try await change(body), response)
         }
