@@ -113,6 +113,7 @@ struct SignetClientTests {
         (200, "", .unreadableAnswer),
         (200, "[]", .unreadableAnswer),
         (200, FakeServer.tokens.replacingOccurrences(of: "Bearer", with: "mac"), .unreadableAnswer),
+        (200, FakeServer.tokens.replacingOccurrences(of: "{", with: #"{"id_token":"id-0","#), .unreadableAnswer),
         (200, FakeServer.tokens.replacingOccurrences(of: "id_token", with: "x"), .unreadableAnswer),
         (200, FakeServer.tokens.replacingOccurrences(of: "refresh_token", with: "x"), .unreadableAnswer),
         (200, FakeServer.tokens.replacingOccurrences(of: "access-1", with: ""), .unreadableAnswer),

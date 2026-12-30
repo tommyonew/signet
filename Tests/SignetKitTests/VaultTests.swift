@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import Security
 import SignetData
 import SignetDomain
@@ -9,6 +10,24 @@ import Testing
 extension Vault {
     /// For tests that are about something else.
     static var test: Vault { Vault(settings: .test, store: ModelPhone()) }
+}
+
+/// A phone that keeps what it has: nothing can be deleted there any more.
+private actor StuckPhone: ItemStore {
+    private(set) var items: [String: Data] = [:]
+
+    func add(_ item: Data, as name: String, lock: ItemLock) throws(ItemError) {
+        guard items[name] == nil else { throw .refused }
+        items[name] = item
+    }
+
+    func open(_ name: String, reason: String) throws(ItemError) -> Data {
+        guard let item = items[name] else { throw .missing }
+        return item
+    }
+
+    func holds(_ name: String) -> Bool { items[name] != nil }
+    func remove(_ name: String) throws(ItemError) { guard items[name] == nil else { throw .refused } }
 }
 
 /// A phone whose Keychain answers nothing but errors.
@@ -28,7 +47,7 @@ struct VaultTests {
     @Test("can’t read a token that was saved for other faces")
     func otherFaces() async throws {
         let vault = vault(phone)
-        let isKept = await vault.keep("refresh-1")
+        let isKept = try await vault.keep("refresh-1")
         #expect(isKept)
         let before = try await vault.token(reason: "Test")
         #expect(before == "refresh-1")
@@ -48,15 +67,15 @@ struct VaultTests {
     func fewerFaces() async throws {
         for change in [{ await $0.remove(face: "ayu") }, { await $0.losesItsPasscode() }] as [@Sendable (ModelPhone) async -> Void] {
             let phone = ModelPhone(), vault = vault(phone)
-            _ = await vault.keep("refresh-1")
+            _ = try await vault.keep("refresh-1")
             await change(phone)
             await #expect(throws: SignInError.nothingStored) { _ = try await vault.token(reason: "Test") }
         }
     }
 
     @Test("asks for the strictest lock that Apple has")
-    func lock() async {
-        _ = await vault(phone).keep("refresh-1")
+    func lock() async throws {
+        _ = try await vault(phone).keep("refresh-1")
         let locks = await phone.locks
         #expect(locks == [ItemLock(accessible: kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly as String, flags: .biometryCurrentSet)])
     }
@@ -64,7 +83,7 @@ struct VaultTests {
     @Test("asks for a face, and says why")
     func question() async throws {
         let vault = vault(phone)
-        _ = await vault.keep("refresh-1")
+        _ = try await vault.keep("refresh-1")
         _ = await vault.holdsToken
         let none = await phone.questions
         #expect(none.isEmpty)
@@ -76,7 +95,7 @@ struct VaultTests {
     @Test("keeps the token when a face doesn’t match or the question is closed", arguments: ["bima", nil])
     func closed(face: String?) async throws {
         let vault = vault(phone)
-        _ = await vault.keep("refresh-1")
+        _ = try await vault.keep("refresh-1")
         await phone.isShown(face)
         await #expect(throws: SignInError.notUnlocked) { _ = try await vault.token(reason: "Test") }
         await phone.isShown("ayu")
@@ -87,8 +106,8 @@ struct VaultTests {
     @Test("stores nothing on a phone that can’t lock it", arguments: [
         ModelPhone(hasPasscode: false), ModelPhone(faces: []),
     ])
-    func noLock(phone: ModelPhone) async {
-        let isKept = await vault(phone).keep("refresh-1")
+    func noLock(phone: ModelPhone) async throws {
+        let isKept = try await vault(phone).keep("refresh-1")
         #expect(!isKept)
         let contents = await phone.contents
         #expect(contents.isEmpty)
@@ -97,8 +116,8 @@ struct VaultTests {
     @Test("puts a new token in the place of the old one")
     func replace() async throws {
         let vault = vault(phone)
-        _ = await vault.keep("refresh-1")
-        let isKept = await vault.keep("refresh-2")
+        _ = try await vault.keep("refresh-1")
+        let isKept = try await vault.keep("refresh-2")
         #expect(isKept)
         let contents = await phone.contents
         #expect(contents == ["refresh-2"])
@@ -106,11 +125,11 @@ struct VaultTests {
 
     /// Otherwise the next start of the app would open the account of whoever signed in before.
     @Test("drops the old token even if it can’t store the new one")
-    func replaceWithoutLock() async {
+    func replaceWithoutLock() async throws {
         let vault = vault(phone)
-        _ = await vault.keep("refresh-1")
+        _ = try await vault.keep("refresh-1")
         await phone.remove(face: "ayu")
-        let isKept = await vault.keep("refresh-2")
+        let isKept = try await vault.keep("refresh-2")
         #expect(!isKept)
         let contents = await phone.contents
         #expect(contents.isEmpty)
@@ -122,7 +141,7 @@ struct VaultTests {
         otherApp.clientID = "signet-neighbour"
         otherServer.issuer = "https://other.example"
         for (number, settings) in [SignInSettings.test, otherApp, otherServer].enumerated() {
-            _ = await Vault(settings: settings, store: phone).keep("refresh-\(number)")
+            _ = try await Vault(settings: settings, store: phone).keep("refresh-\(number)")
         }
         let first = try await vault(phone).token(reason: "Test")
         #expect(first == "refresh-0")
@@ -134,8 +153,7 @@ struct VaultTests {
     @Test("says so when it can’t forget the token")
     func broken() async {
         await #expect(throws: SignInError.notForgotten) { try await vault(BrokenPhone()).forget() }
-        let isKept = await vault(BrokenPhone()).keep("refresh-1")
-        #expect(!isKept)
+        await #expect(throws: SignInError.notForgotten) { _ = try await vault(BrokenPhone()).keep("refresh-1") }
     }
 }
 
@@ -164,6 +182,35 @@ struct KeychainTests {
         // On a Mac, the login Keychain would be used without this.
         #expect(item[kSecUseDataProtectionKeychain] as? Bool == true)
         #expect(item[kSecAttrSynchronizable] == nil)
+    }
+
+    @Test("asks the user with the app’s reason, and only when an item is opened")
+    func question() throws {
+        let opening = Keychain.question("name-1", reason: "Opens your sign-in")
+        let context = try #require(opening[kSecUseAuthenticationContext] as? LAContext)
+        #expect(context.localizedReason == "Opens your sign-in")
+        #expect(!context.interactionNotAllowed)
+        #expect(opening[kSecReturnData] as? Bool == true)
+
+        let looking = Keychain.question("name-1", reason: nil)
+        let silent = try #require(looking[kSecUseAuthenticationContext] as? LAContext)
+        #expect(silent.interactionNotAllowed)
+        #expect(looking[kSecReturnData] == nil)
+    }
+
+    @Test("has its answers read as Apple describes them", arguments: [
+        (errSecItemNotFound, ItemError.missing), (errSecAuthFailed, .closed(errSecAuthFailed)), (errSecUserCanceled, .closed(errSecUserCanceled)),
+        (errSecInteractionNotAllowed, .closed(errSecInteractionNotAllowed)), (errSecSuccess, nil),
+    ] as [(OSStatus, ItemError?)])
+    func answers(status: OSStatus, expected: ItemError?) {
+        #expect(Keychain.problem(opening: status) == expected)
+    }
+
+    @Test("knows from the answer whether an item is there, and whether it is gone")
+    func thereOrGone() {
+        let all = [errSecSuccess, errSecInteractionNotAllowed, errSecItemNotFound, errSecAuthFailed, errSecMissingEntitlement]
+        #expect(all.map(Keychain.isThere) == [true, true, false, false, false])
+        #expect(all.map(Keychain.isGone) == [true, false, true, false, false])
     }
 }
 
@@ -232,6 +279,15 @@ struct StoredSignInTests {
         let session = try await signIn(client(ModelPhone(hasPasscode: false)))
         #expect(session.user == "ayu")
         #expect(!session.isKept)
+    }
+
+    /// Otherwise the user would believe that the phone keeps nothing, and the next start would open the other account.
+    @Test("fails if the one before it can’t be deleted")
+    func stuck() async throws {
+        let phone = StuckPhone()
+        try await phone.add(Data("refresh-0".utf8), as: "signet-demo at https://localhost:8443", lock: .enrolledNow)
+        await #expect(throws: SignInError.notForgotten) { _ = try await signIn(client(phone)) }
+        await #expect(throws: SignInError.notForgotten) { try await client(phone).signOut() }
     }
 
     @Test("isn’t made by a sign-in that fails")
