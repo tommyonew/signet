@@ -8,6 +8,8 @@ public struct Settings: Sendable {
     public var apps: [String: String]
     /// Made-up names and passwords. They protect nothing.
     public var users: [String: String]
+    /// Whether the server ends a session when a spent refresh token comes back. Only a drill turns this off.
+    public var noticesReuse: Bool
 
     public init(
         issuer: String = "https://localhost:8443",
@@ -15,10 +17,12 @@ public struct Settings: Sendable {
             "signet-demo": "io.github.tommyonew.signet:/callback",
             "signet-neighbour": "io.github.tommyonew.neighbour:/callback",
         ],
-        users: [String: String] = ["ayu": "made-up-1", "bima": "made-up-2"]
+        users: [String: String] = ["ayu": "made-up-1", "bima": "made-up-2"],
+        noticesReuse: Bool = true
     ) {
         self.issuer = issuer
         self.apps = apps
         self.users = users
+        self.noticesReuse = noticesReuse
     }
 }
