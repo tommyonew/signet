@@ -23,8 +23,9 @@ package struct ItemLock: Sendable, Equatable {
 package enum ItemError: Error, Equatable {
     /// There is no such item, or it was made for other faces or fingers.
     case missing
-    /// The item is there, but it stays closed: the face didn't match, or the user closed the question.
-    case closed
+    /// The item is there, but it stays closed: the face didn't match, or the user closed the question. The number is
+    /// the Keychain's own reason.
+    case closed(OSStatus)
     /// The phone can't do it, for example because it has no passcode.
     case refused
 }

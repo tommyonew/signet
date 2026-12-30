@@ -1,3 +1,4 @@
+import Foundation
 import Security
 import SignetData
 import SignetDomain
@@ -59,44 +60,77 @@ extension Drill {
 /// D5 on a real iPhone, with its own Keychain. Only a person can add a face, so it takes two starts of the app. The
 /// stored text is made up, because the phone can't reach the test server.
 enum NewFaceOnPhone {
+    /// The phone's Keychain, which also writes down why an item stays closed.
+    private struct Witness: ItemStore {
+        private let keychain = Keychain()
+
+        func add(_ item: Data, as name: String, lock: ItemLock) async throws(ItemError) { try await keychain.add(item, as: name, lock: lock) }
+        func holds(_ name: String) async -> Bool { await keychain.holds(name) }
+        func remove(_ name: String) async throws(ItemError) { try await keychain.remove(name) }
+
+        func open(_ name: String, reason: String) async throws(ItemError) -> Data {
+            do throws(ItemError) {
+                return try await keychain.open(name, reason: reason)
+            } catch {
+                NewFaceOnPhone.say("        the Keychain says: \(error)")
+                throw error
+            }
+        }
+    }
+
     private static let text = "made-up"
 
-    private static let real = Vault(settings: .testServer, store: Keychain())
+    /// Writes a line at once, so that the log shows what the phone is waiting for.
+    private static func say(_ line: String) {
+        print(line)
+        fflush(nil)
+    }
+
+    private static let real = Vault(settings: .testServer, store: Witness())
     private static let weakened: Vault = {
         var settings = SignInSettings.testServer
         settings.clientID += "-weakened"
-        return Vault(settings: settings, store: Keychain(), lock: .anyFace)
+        return Vault(settings: settings, store: Witness(), lock: .anyFace)
     }()
 
     /// Before the new face: both items are stored, and both open. Otherwise the second start would prove nothing.
     static func save() async -> Bool {
         for (name, vault) in [("the library's lock", real), ("the weakened lock", weakened)] {
             guard await vault.keep(text) else {
-                print("D5  Not stored with \(name). Does this iPhone have a passcode and Face ID?")
+                say("D5  Not stored with \(name). Does this iPhone have a passcode and Face ID?")
                 return false
             }
-            let opened = await open(vault, reason: "Test 1: \(name)")
-            print("D5  Before the new face, with \(name): \(opened.map { "it stays closed (\($0))" } ?? "it opens")")
-            guard opened == nil else { return false }
+            let problem = await open(vault, reason: "Before the new face, with \(name)")
+            say("D5  Before the new face, with \(name): \(problem.map { "it stays closed (\($0))" } ?? "it opens")")
+            guard problem == nil else { return false }
         }
         return true
     }
 
-    /// After the new face: the real one must be gone, and the weakened one must still open.
+    /// After the new face: the real one must be gone, and the weakened one must still open. Both are deleted only after
+    /// that, so a second try is possible if nobody looked at the phone in time.
     static func attack() async -> Bool {
-        let refusal = await open(real, reason: "Test 2: the library's lock"), control = await open(weakened, reason: "Test 2: the weakened lock")
-        print("D5  After the new face, with the library's lock: \(refusal.map { "refused (\($0))" } ?? "NOT REFUSED")")
-        print("        control, with a lock that takes every enrolled face: \(control.map { "REFUSED (\($0)), so this drill proves nothing" } ?? "it opens")")
+        let refusal = await open(real, reason: "After the new face, with the library's lock")
+        say("D5  After the new face, with the library's lock: \(refusal.map { "refused (\($0))" } ?? "NOT REFUSED")")
+        let control = await open(weakened, reason: "After the new face, with the weakened lock")
+        say("        control, with a lock that takes every enrolled face: \(control.map { "REFUSED (\($0)), so this drill proves nothing yet" } ?? "it opens")")
+        guard refusal == .nothingStored, control == nil else { return false }
         for vault in [real, weakened] { try? await vault.forget() }
-        return refusal == .nothingStored && control == nil
+        return true
     }
 
-    /// Nil if the item opened.
+    /// Nil if the item opened. It asks three times, because a face is easily missed.
     private static func open(_ vault: Vault, reason: String) async -> SignInError? {
-        do throws(SignInError) {
-            return try await vault.token(reason: reason) == text ? nil : .unreadableAnswer
-        } catch {
-            return error
+        var problem: SignInError?
+        for _ in 1...3 {
+            say("        the phone may ask for a face now: \(reason)")
+            do throws(SignInError) {
+                return try await vault.token(reason: reason) == text ? nil : .unreadableAnswer
+            } catch {
+                problem = error
+                guard error == .notUnlocked else { break }
+            }
         }
+        return problem
     }
 }

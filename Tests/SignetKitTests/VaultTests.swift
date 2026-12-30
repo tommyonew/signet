@@ -14,7 +14,7 @@ extension Vault {
 /// A phone whose Keychain answers nothing but errors.
 private struct BrokenPhone: ItemStore {
     func add(_ item: Data, as name: String, lock: ItemLock) throws(ItemError) { throw .refused }
-    func open(_ name: String, reason: String) throws(ItemError) -> Data { throw .closed }
+    func open(_ name: String, reason: String) throws(ItemError) -> Data { throw .closed(errSecAuthFailed) }
     func holds(_ name: String) -> Bool { false }
     func remove(_ name: String) throws(ItemError) { throw .refused }
 }

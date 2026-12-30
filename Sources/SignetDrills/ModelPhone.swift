@@ -53,7 +53,7 @@ package actor ModelPhone: ItemStore {
         guard let item = item(name) else { throw .missing }
         if !item.lock.flags.isEmpty {
             questions.append(reason)
-            guard let face, faces.contains(face) else { throw .closed }
+            guard let face, faces.contains(face) else { throw .closed(errSecAuthFailed) }
         }
         return item.content
     }

@@ -39,12 +39,14 @@ if [ "$half" = --save-for-faces ]; then
         build/DerivedData/Build/Products/Release-iphoneos/SignetDrill.app >build/iphone.log 2>&1 ||
         fail "the drill build could not be installed" build/iphone.log
 fi
-echo "Look at the iPhone now. It asks for your face."
+echo "Look at the iPhone now. It asks for your face, up to three times for each item."
 ran=0
-scripts/limit "${DRILL_LIMIT:-180}" xcrun devicectl device process launch --console --terminate-existing \
+scripts/limit "${DRILL_LIMIT:-90}" xcrun devicectl device process launch --console --terminate-existing \
     --device "$id" "$app" -- "$half" >build/iphone.log 2>&1 || ran=$?
 grep -E '^(D[0-9]+  |    )' build/iphone.log || true
-grep -q '^RESULT passed' build/iphone.log || fail "this half did not pass (devicectl ended with $ran)" build/iphone.log
+again=""
+[ "$half" = --save-for-faces ] || again=". Both items are still there, so you can try this half again"
+grep -q '^RESULT passed' build/iphone.log || fail "this half did not pass (devicectl ended with $ran)$again" build/iphone.log
 if [ "$half" = --save-for-faces ]; then
     echo "Now add a face: Settings, Face ID & Passcode, Set Up an Alternate Appearance. Then run: scripts/drill-iphone open"
 else

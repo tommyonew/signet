@@ -27,7 +27,7 @@ package struct Keychain: ItemStore {
             return (status, found as? Data)
         }
         guard status != errSecItemNotFound else { throw .missing }
-        guard status == errSecSuccess, let item else { throw .closed }
+        guard status == errSecSuccess, let item else { throw .closed(status) }
         return item
     }
 
