@@ -1,11 +1,12 @@
 #!/bin/bash
 # Waits until the drill app asks for a debugger in its log, and then attaches one
-# that lets the app go on. It ends with the app.
-# usage: scripts/attach-when-asked <log of the app> [id of the iPhone that it runs on]
+# that lets the app go on. It ends with the app. The log of an iPhone ends its
+# lines with \r\n.
+# usage: scripts/attach-when-asked <log of the app> [identifier of the iPhone that it runs on]
 set -euo pipefail
-[ $# -eq 1 ] || [ $# -eq 2 ] || { echo "usage: scripts/attach-when-asked <log of the app> [id of the iPhone]" >&2; exit 2; }
+[ $# -eq 1 ] || [ $# -eq 2 ] || { echo "usage: scripts/attach-when-asked <log of the app> [identifier of the iPhone]" >&2; exit 2; }
 
-until pid="$(sed -nE 's/^DEBUGGER WANTED ([0-9]+)$/\1/p' "$1" | head -1)" && [ -n "$pid" ]; do sleep 0.2; done
+until pid="$(sed -nE 's/^DEBUGGER WANTED ([0-9]+)[[:space:]]*$/\1/p' "$1" | head -1)" && [ -n "$pid" ]; do sleep 0.2; done
 if [ $# -eq 2 ]; then
     exec xcrun lldb --no-lldbinit --batch --one-line "device select $2" --one-line "device process attach --pid $pid" --one-line continue </dev/null
 fi

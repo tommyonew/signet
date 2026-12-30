@@ -13,7 +13,8 @@ enum SignsOnPhone {
             return false
         }
         say("DEBUGGER WANTED \(getpid())")
-        for _ in 1...600 where !device.hasDebugger { try? await Task.sleep(for: .milliseconds(100)) }
+        // The first time, the debugger may need minutes to get to know this iPhone.
+        for _ in 1...3000 where !device.hasDebugger { try? await Task.sleep(for: .milliseconds(100)) }
         let second = DeviceReport(device).text
         say("D7  With a debugger, the library reports: \(second)")
         return second == "files=no; sandbox=no; libraries=no; debugger=yes"

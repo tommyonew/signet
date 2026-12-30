@@ -26,9 +26,10 @@ scripts/limit 60 xcrun devicectl list devices --json-output build/devices.json >
     fail "the devices can't be listed" build/iphone.log
 phone="$(jq -r '[.result.devices[]
     | select(.hardwareProperties.reality == "physical" and .hardwareProperties.deviceType == "iPhone" and .deviceProperties.bootState == "booted")]
-    | if length == 1 then .[0] | "\(.hardwareProperties.udid) \(.hardwareProperties.marketingName), iOS \(.deviceProperties.osVersionNumber)" else empty end' build/devices.json)"
+    | if length == 1 then .[0] | "\(.hardwareProperties.udid) \(.identifier) \(.hardwareProperties.marketingName), iOS \(.deviceProperties.osVersionNumber)" else empty end' build/devices.json)"
 [ -n "$phone" ] || { echo "Connect exactly one iPhone by cable, unlock it and turn on its developer mode." >&2; exit 1; }
-id="${phone%% *}"
+# lldb wants the second one, which it calls the device's UUID.
+read -r id identifier phone <<<"$phone"
 
 if [ "$half" != --open-after-new-face ]; then
     [ -n "${TEAM:-}" ] || { echo "Set TEAM to the id of your developer team." >&2; exit 2; }
@@ -43,7 +44,9 @@ if [ "$half" != --open-after-new-face ]; then
 fi
 if [ "$half" = --watch-for-debugger ]; then
     : >build/iphone.log
-    scripts/limit "${DRILL_LIMIT:-90}" scripts/attach-when-asked build/iphone.log "$id" >build/debugger.log 2>&1 &
+    # The first time, the debugger reads the libraries of that iPhone, which can take minutes.
+    DRILL_LIMIT="${DRILL_LIMIT:-600}"
+    scripts/limit "$DRILL_LIMIT" scripts/attach-when-asked build/iphone.log "$identifier" >build/debugger.log 2>&1 &
     debugger=$!
     trap 'kill "$debugger" 2>/dev/null || true' EXIT
 else
@@ -53,11 +56,13 @@ ran=0
 scripts/limit "${DRILL_LIMIT:-90}" xcrun devicectl device process launch --console --terminate-existing \
     --device "$id" "$app" -- "$half" >build/iphone.log 2>&1 || ran=$?
 grep -E '^(D[0-9]+  |    )' build/iphone.log || true
-grep -q '^RESULT passed' build/iphone.log || fail "this part did not pass (devicectl ended with $ran)" build/iphone.log
+hint=
+[ "$half" != --watch-for-debugger ] || hint=". What the debugger said is in build/debugger.log"
+grep -q '^RESULT passed' build/iphone.log || fail "this part did not pass (devicectl ended with $ran)$hint" build/iphone.log
 if [ "$half" = --watch-for-debugger ]; then
-    echo "The library saw the debugger on a real iPhone: ${phone#* }"
+    echo "The library saw the debugger on a real iPhone: $phone"
 elif [ "$half" = --save-for-faces ]; then
     echo "Now add a face: Settings, Face ID & Passcode, Set Up an Alternate Appearance. Then run: scripts/drill-iphone open"
 else
-    echo "D5 passed on a real iPhone: ${phone#* }"
+    echo "D5 passed on a real iPhone: $phone"
 fi
