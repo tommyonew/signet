@@ -8,11 +8,14 @@ import Testing
 /// Plays a server that spends a refresh token with each use, as the real one does. Its tokens carry a number, and its
 /// ID tokens are just the user's name.
 actor RotatingServer {
-    enum Mood { case honest, silent, broken, over, odd }
+    /// A slow server is honest, but takes five seconds, unless the app gives the request up.
+    enum Mood { case honest, silent, broken, over, odd, slow }
 
     /// The refresh tokens that came in, in this order.
     private(set) var asked: [String] = []
     private(set) var lastForm: [Substring] = []
+    /// How many requests the app gave up.
+    private(set) var givenUp = 0
     private var number = 1
     private var mood = Mood.honest
     private var life: Int
@@ -48,19 +51,77 @@ actor RotatingServer {
         let good = "refresh-\(number)"
         asked.append(String(token ?? ""))
         if isHeld { await withCheckedContinuation { waiting.append($0) } }
+        if mood == .slow {
+            do {
+                try await Task.sleep(for: .seconds(5))
+            } catch {
+                givenUp += 1
+                throw URLError(.cancelled)
+            }
+        }
         switch mood {
         case .silent: throw URLError(.networkConnectionLost)
         case .broken: return try answer(503, "")
         case .odd: return try answer(400, #"{"error":"invalid_request"}"#)
-        case .honest where token == good[...]:
+        case .honest where token == good[...], .slow where token == good[...]:
             number += 1
             return try answer(200, tokens(life: 300))
-        case .honest, .over: return try answer(400, #"{"error":"invalid_grant"}"#)
+        case .honest, .slow, .over: return try answer(400, #"{"error":"invalid_grant"}"#)
         }
     }
 
     private func tokens(life: Int) -> String {
         #"{"access_token":"access-\#(number)","refresh_token":"refresh-\#(number)","id_token":"\#(user)","token_type":"Bearer","expires_in":\#(life)}"#
+    }
+}
+
+/// A phone that takes its time with one kind of call, has no room for a new item, or can't delete any more.
+private actor SlowPhone: ItemStore {
+    enum Call { case open, remove }
+
+    let phone = ModelPhone()
+    private var slow: Call?
+    private var isFull = false, isStuck = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    /// Keeps the end of an `open`, or the start of a `remove`, back until `letGo`.
+    func hold(_ call: Call) { slow = call }
+    func letGo() {
+        slow = nil
+        waiting.forEach { $0.resume() }
+        waiting = []
+    }
+    /// Whether a call is being kept back.
+    var isBusy: Bool { !waiting.isEmpty }
+    func isFullNow() { isFull = true }
+    func isStuckNow() { isStuck = true }
+
+    private func wait(for call: Call) async {
+        if slow == call { await withCheckedContinuation { waiting.append($0) } }
+    }
+
+    func add(_ item: Data, as name: String, lock: ItemLock) async throws(ItemError) {
+        guard !isFull else { throw .refused }
+        try await phone.add(item, as: name, lock: lock)
+    }
+
+    func open(_ name: String, reason: String) async throws(ItemError) -> Data {
+        let item = try await phone.open(name, reason: reason)
+        await wait(for: .open)
+        return item
+    }
+
+    func holds(_ name: String) async -> Bool { await phone.holds(name) }
+
+    func replace(_ item: Data, as name: String, lock: ItemLock) async throws(ItemError) {
+        guard !isFull else { throw .refused }
+        try await phone.replace(item, as: name, lock: lock)
+    }
+
+    func remove(_ name: String) async throws(ItemError) {
+        await wait(for: .remove)
+        guard !isStuck else { throw .refused }
+        await phone.remove(name)
     }
 }
 
@@ -84,7 +145,7 @@ struct RefreshTests {
     private let phone = ModelPhone()
     private let reader = WordReader()
 
-    private func client(_ server: RotatingServer, phone: ModelPhone? = nil) -> SignetClient {
+    private func client(_ server: RotatingServer, phone: (any ItemStore)? = nil) -> SignetClient {
         SignetClient(
             settings: .test, newValues: { .madeUp }, reader: reader, vault: Vault(settings: .test, store: phone ?? self.phone), send: server.send)
     }
@@ -94,7 +155,15 @@ struct RefreshTests {
     }
 
     /// Gives the other tasks a chance to get as far as they can.
-    private func settle() async { for _ in 0..<200 { await Task.yield() } }
+    private func settle() async { try? await Task.sleep(for: .milliseconds(200)) }
+
+    /// Waits until something has happened, for ten seconds at most.
+    private func wait(until hasHappened: () async -> Bool) async {
+        for _ in 0..<1000 {
+            if await hasHappened() { return }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
 
     @Test("sends one request for ten refreshes at once")
     func tenAtOnce() async throws {
@@ -200,14 +269,15 @@ struct RefreshTests {
     }
 
     /// The old refresh token is spent by then, so the new one must not get lost.
-    @Test("keeps the new refresh token if the server’s keys can’t be reached, but gives no access token")
-    func noKeys() async throws {
-        let server = RotatingServer(life: 0)
+    @Test("keeps the new refresh token if the server’s keys can’t be reached, but gives no access token", arguments: [0, 300])
+    func noKeys(life: Int) async throws {
+        let server = RotatingServer(life: life)
         let session = try await signIn(client(server))
         await reader.fails(with: .serverNotReached)
-        await #expect(throws: SignInError.serverNotReached) { _ = try await session.accessToken() }
+        await #expect(throws: SignInError.serverNotReached) { try await session.keeper.newTokens() }
         let contents = await phone.contents
         #expect(contents == ["refresh-2"])
+        // The second one came with an ID token that nobody has checked, so the app never gets it.
         await reader.fails(with: nil)
         let token = try await session.accessToken()
         #expect(token == "access-3")
@@ -246,6 +316,116 @@ struct RefreshTests {
         await #expect(throws: SignInError.sessionEnded) { _ = try await old.accessToken() }
         let current = await new.tokens.refresh, contents = await phone.contents
         #expect(contents == [current])
+    }
+
+    /// Otherwise a slow server would hold up the sign-out.
+    @Test("is over at once for whoever waits for a refresh, or for an unlock, while the user signs out", arguments: [false, true])
+    func signOutWhileWaiting(isUnlock: Bool) async throws {
+        let server = RotatingServer(), first = client(server), session = try await signIn(first)
+        let client = isUnlock ? client(server) : first
+        await server.becomes(.slow)
+        let waiting = Task {
+            if isUnlock { _ = try await client.unlock(reason: "Test") } else { _ = try await session.keeper.newTokens() }
+        }
+        await wait { await !server.asked.isEmpty }
+        try await client.signOut()
+        await #expect(throws: SignInError.sessionEnded) { try await waiting.value }
+        let asked = await server.asked, givenUp = await server.givenUp, contents = await phone.contents
+        #expect(asked == ["refresh-1"])
+        #expect(givenUp == 1)
+        #expect(contents.isEmpty)
+    }
+
+    @Test("makes room for a sign-in that waited behind its own")
+    func twoSignIns() async throws {
+        let server = RotatingServer(), phone = SlowPhone()
+        let client = client(server, phone: phone)
+        await phone.hold(.remove)
+        let first = Task { try await signIn(client) }
+        await wait { await phone.isBusy }
+        let second = Task { try await signIn(client) }
+        await settle()
+        await phone.letGo()
+        let old = try await first.value, new = try await second.value
+        await #expect(throws: SignInError.sessionEnded) { _ = try await old.accessToken() }
+        let token = try await new.accessToken()
+        #expect(token == "access-1")
+    }
+
+    @Test("doesn’t come back if the phone couldn’t delete it when it ended")
+    func endedButStored() async throws {
+        let server = RotatingServer(), phone = SlowPhone()
+        let client = client(server, phone: phone), session = try await signIn(client)
+        await phone.isStuckNow()
+        await server.becomes(.over)
+        await #expect(throws: SignInError.sessionEnded) { try await session.keeper.newTokens() }
+        await #expect(throws: SignInError.sessionEnded) { _ = try await client.unlock(reason: "Test") }
+    }
+
+    @Test("doesn’t begin with a face that the phone recognised only after the user has signed out")
+    func signOutBeforeFace() async throws {
+        let server = RotatingServer(), phone = SlowPhone()
+        _ = try await signIn(client(server, phone: phone))
+        let later = client(server, phone: phone)
+        await phone.hold(.open)
+        let unlock = Task { try await later.unlock(reason: "Test") }
+        await wait { await phone.isBusy }
+        let signOut = Task { try await later.signOut() }
+        await settle()
+        await phone.letGo()
+        try await signOut.value
+        await #expect(throws: SignInError.sessionEnded) { _ = try await unlock.value }
+        let asked = await server.asked, contents = await phone.phone.contents
+        #expect(asked.isEmpty)
+        #expect(contents.isEmpty)
+    }
+
+    @Test("doesn’t begin while a sign-out is going on")
+    func unlockDuringSignOut() async throws {
+        let server = RotatingServer(), phone = SlowPhone()
+        _ = try await signIn(client(server, phone: phone))
+        let later = client(server, phone: phone)
+        await phone.hold(.remove)
+        let signOut = Task { try await later.signOut() }
+        await wait { await phone.isBusy }
+        let unlock = Task { try await later.unlock(reason: "Test") }
+        await settle()
+        await phone.letGo()
+        try await signOut.value
+        await #expect(throws: SignInError.nothingStored) { _ = try await unlock.value }
+        let asked = await server.asked
+        #expect(asked.isEmpty)
+    }
+
+    /// Otherwise there would be two sessions, and the older one could store its tokens over the newer one's.
+    @Test("is the new one if the user unlocks while a sign-in is being stored")
+    func unlockDuringSignIn() async throws {
+        let server = RotatingServer(), phone = SlowPhone()
+        _ = try await signIn(client(server, phone: phone))
+        let later = client(server, phone: phone)
+        await phone.hold(.remove)
+        let signIn = Task { try await signIn(later) }
+        await wait { await phone.isBusy }
+        let unlock = Task { try await later.unlock(reason: "Test") }
+        await settle()
+        await phone.letGo()
+        let new = try await signIn.value, unlocked = try await unlock.value
+        let isSame = unlocked.keeper === new.keeper
+        #expect(isSame)
+        let asked = await server.asked
+        #expect(asked.isEmpty)
+    }
+
+    @Test("says that it isn’t kept if the phone has no room for the new token")
+    func unlockWithoutRoom() async throws {
+        let server = RotatingServer(), phone = SlowPhone()
+        let first = try await signIn(client(server, phone: phone))
+        #expect(first.isKept)
+        await phone.isFullNow()
+        let session = try await client(server, phone: phone).unlock(reason: "Test")
+        #expect(!session.isKept)
+        let token = try await session.accessToken()
+        #expect(token == "access-2")
     }
 
     /// A refresh stores the new token for the faces that are enrolled now. So it must not do that after a change, or the
