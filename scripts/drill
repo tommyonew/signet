@@ -12,6 +12,7 @@ D2 signed by another key
 D2 meant for another app
 D3 an old code
 D3 an old ID token
+D4 a spent refresh token
 D5 a new face"
 # How the lines of the report start.
 report='^(D[0-9]+  |    )'
@@ -44,7 +45,7 @@ wait "$boot" || booted=$?
 scripts/limit 120 xcrun simctl install "$id" build/DerivedData/Build/Products/Release-iphonesimulator/SignetDrill.app \
     >build/drill.log 2>&1 || fail "the drill build could not be installed" build/drill.log
 ran=0
-scripts/with-server scripts/limit "${DRILL_LIMIT:-300}" xcrun simctl launch --console --terminate-running-process \
+scripts/with-server --and-weakened scripts/limit "${DRILL_LIMIT:-300}" xcrun simctl launch --console --terminate-running-process \
     "$id" "$app" --run-drills >build/drill.log 2>&1 || ran=$?
 scripts/limit 30 xcrun simctl terminate "$id" "$app" >/dev/null 2>&1 || true
 

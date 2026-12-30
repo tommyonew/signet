@@ -6,6 +6,10 @@ extension SignInSettings {
     /// The test server on this Mac, which the simulator reaches as `localhost`.
     static let testServer = SignInSettings(
         issuer: "https://localhost:8443", clientID: "signet-demo", callback: "io.github.tommyonew.signet:/callback")
+
+    /// A second test server with one defence off: it accepts a refresh token again and again.
+    static let forgetfulServer = SignInSettings(
+        issuer: "https://localhost:8444", clientID: testServer.clientID, callback: testServer.callback)
 }
 
 /// Somebody at the sign-in page. It fills in the form as a browser would, without a screen.

@@ -1,27 +1,36 @@
 #!/bin/bash
 # Runs a command while the test server runs on port 8443 of this Mac, and stops
-# the server afterwards. The server must have been built.
-# usage: scripts/with-server <command> [arguments]
+# the server afterwards. The server must have been built. A drill also needs a
+# second server on port 8444, with one defence off.
+# usage: scripts/with-server [--and-weakened] <command> [arguments]
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[ $# -gt 0 ] || { echo "usage: scripts/with-server <command> [arguments]" >&2; exit 2; }
+weakened=0
+[ "${1:-}" != --and-weakened ] || { weakened=1; shift; }
+[ $# -gt 0 ] || { echo "usage: scripts/with-server [--and-weakened] <command> [arguments]" >&2; exit 2; }
 
-log=build/live.log
 # Asking Swift for this path would wait for the server's tests, if they are running.
 program=Server/.build/debug/signet-server
-: >"$log"
-scripts/limit 3600 "$program" --port 8443 --certs certs >"$log" 2>&1 &
-server=$!
-trap '{ kill "$server" && wait "$server"; } 2>/dev/null || true' EXIT
+servers=()
+trap 'for server in ${servers[@]+"${servers[@]}"}; do { kill "$server" && wait "$server"; } 2>/dev/null || true; done' EXIT
 
-for _ in $(seq 100); do
-    grep -q '^Listening' "$log" && break
-    kill -0 "$server" 2>/dev/null || break
-    sleep 0.1
-done
-if ! grep -q '^Listening' "$log"; then
+start() {
+    local log="$1" server
+    shift
+    : >"$log"
+    scripts/limit 3600 "$program" --certs certs "$@" >"$log" 2>&1 &
+    server=$!
+    servers+=("$server")
+    for _ in $(seq 100); do
+        grep -q '^Listening' "$log" && return
+        kill -0 "$server" 2>/dev/null || break
+        sleep 0.1
+    done
     cat "$log" >&2
     echo "The test server did not start. If \`make server\` is running, stop it first." >&2
     exit 1
-fi
+}
+
+start build/live.log --port 8443
+[ "$weakened" -eq 0 ] || start build/weakened.log --port 8444 --accept-spent-tokens
 "$@"

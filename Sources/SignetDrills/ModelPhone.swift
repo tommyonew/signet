@@ -49,6 +49,12 @@ package actor ModelPhone: ItemStore {
         items[name] = Item(content: content, lock: lock, faces: faces)
     }
 
+    package func replace(_ content: Data, as name: String, lock: ItemLock) throws(ItemError) {
+        guard holds(name) else { throw .missing }
+        remove(name)
+        try add(content, as: name, lock: lock)
+    }
+
     package func open(_ name: String, reason: String) throws(ItemError) -> Data {
         guard let item = item(name) else { throw .missing }
         if !item.lock.flags.isEmpty {
