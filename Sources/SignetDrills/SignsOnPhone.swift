@@ -12,7 +12,7 @@ enum SignsOnPhone {
             say("        On an iPhone that nobody changed, there should be no sign.")
             return false
         }
-        say("DEBUGGER WANTED \(getpid())")
+        say("DEBUGGER WANTED \(getpid()).")
         // The first time, the debugger may need minutes to get to know this iPhone.
         for _ in 1...3000 where !device.hasDebugger { try? await Task.sleep(for: .milliseconds(100)) }
         let second = DeviceReport(device).text

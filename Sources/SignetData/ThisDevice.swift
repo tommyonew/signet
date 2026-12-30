@@ -26,15 +26,16 @@ package struct ThisDevice: DeviceSigns {
     }
 
     package var leavesItsSandbox: Bool {
-        // The folder belongs to the user that every app runs as, so only the sandbox forbids this. The folders above it are
-        // on a volume that nobody can write to, and a write there would fail on a jailbroken phone too.
+        // This folder belongs to the user that every app runs as, so only the sandbox forbids the write. The top folder is on
+        // a volume that nobody can write to, and a write there would fail on a jailbroken phone too.
         let place = URL(filePath: "/private/var/mobile/\(UUID().uuidString)")
         guard (try? Data().write(to: place, options: .withoutOverwriting)) != nil else { return false }
         try? FileManager.default.removeItem(at: place)
         return true
     }
 
-    /// Another thread may load or unload a library meanwhile. Then a name can be missing, and the next reading finds it.
+    /// Another thread may load a library meanwhile. Then its name can be missing, and the next reading finds it. An
+    /// app that unloads libraries with `dlclose` must not do that during a reading, because the names go with them.
     package var hasInjectedLibraries: Bool {
         (0..<_dyld_image_count()).contains { number in
             _dyld_get_image_name(number).map { Self.isInjected(String(cString: $0)) } ?? false

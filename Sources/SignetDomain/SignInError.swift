@@ -1,6 +1,6 @@
 /// Why there is no session, or why one didn't end. No case carries text from outside, so none can carry a code or a token.
 public enum SignInError: Error, Equatable, Sendable, CaseIterable {
-    /// The user closed the sign-in page.
+    /// The user closed the sign-in page, or the app cancelled the task that waited for the library.
     case cancelled
     /// The sign-in page could not be shown.
     case pageNotShown

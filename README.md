@@ -67,7 +67,7 @@ try await client.signOut()
 - **`session.send` tells the server what the library saw on the phone.** It looks for four signs: files of known jailbreak tools, a write outside the app’s sandbox, libraries that a known tool put into the app, and a debugger. The header is `Signet-Device: files=no; sandbox=no; libraries=no; debugger=no`. The library decides nothing. Your server does, and it should treat a missing report as the worst one.
 - **Three answers of the server are errors.** With status 401 and `{"error":"insufficient_user_authentication"}`, the name from RFC 9470, the session ends and `send` throws `newSignInNeeded`. With 403 and `{"error":"device_refused"}`, it throws `deviceRefused` and the session goes on. With 401 and `{"error":"invalid_token"}`, it fetches one new access token and asks again. If the server refuses that one too, `send` throws `refusedByServer`. Every other answer goes to your app.
 - **The access token goes to one server only.** `send` refuses an address with another scheme, host or port than the `issuer`.
-- **A report can lie.** Apple says that [an app can’t check itself reliably](https://developer.apple.com/documentation/devicecheck/establishing-your-app-s-integrity), because a changed app can fake the result. The signs catch a jailbroken phone or a curious user, not an attacker who changes the app to send a clean report. In a debug build the library never reports a debugger, or nobody could work on the app.
+- **A report can lie.** Apple says that [an app can’t check itself reliably](https://developer.apple.com/documentation/devicecheck/establishing-your-app-s-integrity), because a changed app can fake the result. The signs catch a jailbroken phone or a curious user, not an attacker who changes the app to send a clean report. In a debug build the library never reports a debugger, or nobody could work on the app. An iPhone app that runs on a Mac sees the Mac’s files, so it would probably look jailbroken there.
 - **For Face ID,** your app’s `Info.plist` must say why it asks, under `NSFaceIDUsageDescription`.
 
 ## The attacks
@@ -102,7 +102,7 @@ scripts/drill-iphone open
 TEAM=<your team id> scripts/drill-iphone debugger
 ```
 
-It builds the drill app, starts it and attaches `lldb`. The library must report no sign at first, and then the debugger. The phone can’t reach the test server, so this shows the report and not the server’s answer to it. This script has never run on an iPhone. `make test` checks only that it finds the app’s request for a debugger in the log.
+It builds the drill app, starts it and attaches `lldb`. The library must report no sign at first, and then the debugger. The phone can’t reach the test server, so this shows the report and not the server’s answer to it. This command has never run. `make test` checks only that it finds the app’s request for a debugger in the log.
 
 If Xcode says that the app id belongs to another team, change `PRODUCT_BUNDLE_IDENTIFIER` in the project and `app` in the script to one of your own. The drill stores a made-up text in the phone’s own Keychain, because the phone can’t reach the test server. Other apps that depend on Face ID may ask for a new sign-in afterwards.
 

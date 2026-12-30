@@ -66,7 +66,7 @@ extension Drill {
     @MainActor
     private static func debuggerComes(to client: SignetClient) async -> Bool {
         if !client.device.hasDebugger {
-            print("DEBUGGER WANTED \(getpid())")
+            print("DEBUGGER WANTED \(getpid()).")
             // Otherwise the line would wait in the app until there are more.
             fflush(nil)
         }
