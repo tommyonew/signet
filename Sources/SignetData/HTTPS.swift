@@ -1,24 +1,24 @@
 import Foundation
 import SignetDomain
 
-/// Sends requests to the server. It keeps no cookies and no copies of answers, and it never follows the server to
-/// another address, because a code or a token would go there too.
-package struct HTTPS: Sendable {
+/// Sends requests to the server, after a check of the server's key. It keeps no cookies and no copies of answers, and it
+/// never follows the server to another address, because a code or a token would go there too.
+package final class HTTPS: Sendable {
     package typealias Send = @Sendable (URLRequest) async throws -> (Data, URLResponse)
-
-    /// One session for the whole app, because a session with a delegate lives until the app ends.
-    package static let shared = HTTPS()
 
     private let session: URLSession
 
-    package init(settings: URLSessionConfiguration = .ephemeral) {
+    package init(check: any ServerCheck, settings: URLSessionConfiguration = .ephemeral) {
         settings.httpCookieStorage = nil
         settings.urlCache = nil
         settings.urlCredentialStorage = nil
         settings.timeoutIntervalForRequest = 15
         settings.timeoutIntervalForResource = 30
-        session = URLSession(configuration: settings, delegate: StayHere(), delegateQueue: nil)
+        session = URLSession(configuration: settings, delegate: Guard(check: check), delegateQueue: nil)
     }
+
+    /// Without this, the session and its delegate would live until the app ends.
+    deinit { session.finishTasksAndInvalidate() }
 
     package func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
         try await session.data(for: request)
@@ -36,12 +36,42 @@ package struct HTTPS: Sendable {
             let (body, response) = try await send(request)
             return ((response as? HTTPURLResponse)?.statusCode, body)
         } catch {
-            throw Task.isCancelled ? .cancelled : .serverNotReached
+            guard !Task.isCancelled else { throw .cancelled }
+            throw Self.isAboutTheServersKey(error) ? .untrustedServer : .serverNotReached
         }
+    }
+
+    /// A refused server ends the request as `cancelled`, and here nobody else cancels one. The other codes are the
+    /// system's own refusals.
+    private static func isAboutTheServersKey(_ error: any Error) -> Bool {
+        guard let code = (error as? URLError)?.code else { return false }
+        return [
+            .cancelled, .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateNotYetValid,
+            .serverCertificateHasUnknownRoot,
+        ].contains(code)
     }
 }
 
-private final class StayHere: NSObject, URLSessionTaskDelegate {
+/// Lets a request go to the right server only.
+private final class Guard: NSObject, URLSessionTaskDelegate {
+    private let check: any ServerCheck
+
+    init(check: any ServerCheck) { self.check = check }
+
+    /// Comes before the request is sent. If the server is accepted, the system still makes its own decision.
+    /// The check may wait for the network. This form runs on the session's own queue, and an `async` one would hold up a
+    /// thread that Swift's tasks share.
+    func urlSession(
+        _ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        let space = challenge.protectionSpace
+        if space.authenticationMethod == NSURLAuthenticationMethodServerTrust {
+            guard let trust = space.serverTrust, check.accepts(trust) else { return completionHandler(.cancelAuthenticationChallenge, nil) }
+        }
+        completionHandler(.performDefaultHandling, nil)
+    }
+
     func urlSession(
         _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
         newRequest request: URLRequest

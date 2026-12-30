@@ -7,7 +7,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # The attacks that must be made, in this order. One that goes missing fails the run.
-wanted="D2 unsigned
+wanted="D1 another trusted certificate
+D2 unsigned
 D2 signed by another key
 D2 meant for another app
 D3 an old code
@@ -45,7 +46,7 @@ wait "$boot" || booted=$?
 scripts/limit 120 xcrun simctl install "$id" build/DerivedData/Build/Products/Release-iphonesimulator/SignetDrill.app \
     >build/drill.log 2>&1 || fail "the drill build could not be installed" build/drill.log
 ran=0
-scripts/with-server --and-weakened scripts/limit "${DRILL_LIMIT:-300}" xcrun simctl launch --console --terminate-running-process \
+scripts/with-server --for-drills scripts/limit "${DRILL_LIMIT:-300}" xcrun simctl launch --console --terminate-running-process \
     "$id" "$app" --run-drills >build/drill.log 2>&1 || ran=$?
 scripts/limit 30 xcrun simctl terminate "$id" "$app" >/dev/null 2>&1 || true
 

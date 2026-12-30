@@ -13,7 +13,7 @@ extension Drill {
     private static func useStolenToken(_ version: Version) async -> Outcome {
         let settings = version == .real ? SignInSettings.testServer : .forgetfulServer
         let phone = ModelPhone()
-        let client = SignetClient(settings: settings, vault: Vault(settings: settings, store: phone), send: HTTPS.shared.send)
+        let client = SignetClient(settings: settings, vault: Vault(settings: settings, store: phone), send: HTTPS.app.send)
         let session: Session, stolen: String
         do throws(SignInError) {
             session = try await client.signIn { page, _ in try await Visitor.ayu.signIn(on: page) }
@@ -25,7 +25,7 @@ extension Drill {
 
         do throws(SignInError) {
             // The thief has no app, so this goes to the server without one.
-            _ = try await TokenRequest(settings: settings, send: HTTPS.shared.send).tokens(refreshing: stolen)
+            _ = try await TokenRequest(settings: settings, send: HTTPS.outsideTheApp.send).tokens(refreshing: stolen)
             return .succeeded
         } catch .sessionEnded {
         } catch {

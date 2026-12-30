@@ -10,11 +10,16 @@ public struct TLSIdentity: Sendable {
     private let contents: Data
     private let passphrase: String
 
+    /// Which of the certificates that `make setup` made. The app has a pin for the first one, and none for the other.
+    public enum Name: String, Sendable {
+        case inUse = "server", other = "other"
+    }
+
     /// Reads the files that `make setup` made, and checks that they can be used.
-    public init(folder: URL) throws {
-        let file = folder.appending(path: "server.p12"), word = folder.appending(path: "passphrase")
+    public init(folder: URL, name: Name = .inUse) throws {
+        let file = folder.appending(path: "\(name.rawValue).p12"), word = folder.appending(path: "passphrase")
         guard let contents = try? Data(contentsOf: file), let passphrase = try? String(contentsOf: word, encoding: .utf8) else {
-            throw Problem(description: "There is no server.p12 with its passphrase in \(folder.path). Run `make setup` first.")
+            throw Problem(description: "There is no \(name.rawValue).p12 with its passphrase in \(folder.path). Run `make setup` first.")
         }
         self.contents = contents
         self.passphrase = passphrase.trimmingCharacters(in: .newlines)

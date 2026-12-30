@@ -11,8 +11,8 @@ public typealias SignInError = SignetDomain.SignInError
 public struct Session: Sendable, Hidden {
     /// The server's name for the user, from the checked ID token.
     public let user: String
-    /// Whether the phone keeps the sign-in for the next start of the app. It can't do that without a passcode, or
-    /// without Face ID or Touch ID.
+    /// Whether the phone kept the sign-in when this session began. It can't do that without a passcode, or without
+    /// Face ID or Touch ID. `SignetClient.hasStoredSignIn` says how it is now.
     public let isKept: Bool
     package let keeper: TokenKeeper
 
@@ -37,13 +37,13 @@ public struct SignetClient: Sendable {
     private let newValues: @Sendable () -> SignInValues
     package let reader: any IDTokenReader
     package let vault: Vault
-    private let send: HTTPS.Send
+    package let send: HTTPS.Send
     private let current: CurrentSession
 
     /// Keeps the sign-in in the Keychain, behind Face ID or Touch ID. For Face ID, the app's `Info.plist` must say why, under
     /// `NSFaceIDUsageDescription`.
     public init(settings: SignInSettings) {
-        self.init(settings: settings, vault: Vault(settings: settings, store: Keychain()), send: HTTPS.shared.send)
+        self.init(settings: settings, vault: Vault(settings: settings, store: Keychain()), send: HTTPS(check: PinCheck(pins: settings.pins)).send)
     }
 
     /// Without another `reader`, every ID token goes through `IDTokenCheck`.
@@ -85,8 +85,13 @@ public struct SignetClient: Sendable {
             throw .pageNotShown
         }
         let code = try attempt.code(from: answer)
-        let tokens = try await request.tokens(for: code, proof: attempt.values.proof)
-        let user = try await reader.user(in: tokens.id, nonce: attempt.values.nonce)
+        let tokens: Tokens, user: String
+        do throws(SignInError) {
+            tokens = try await request.tokens(for: code, proof: attempt.values.proof)
+            user = try await reader.user(in: tokens.id, nonce: attempt.values.nonce)
+        } catch {
+            throw error == .untrustedServer ? .untrustedServerAtSignIn : error
+        }
         // Only now is it clear who signed in, so nothing is stored before.
         let keeper = try await current.begin(storing: tokens.refresh) { [request, reader, vault] in
             TokenKeeper(tokens: tokens, user: user, isStored: $0, request: request, reader: reader, vault: vault)
@@ -102,6 +107,7 @@ public struct SignetClient: Sendable {
     }
 
     /// Opens the stored sign-in with a face or finger that was enrolled when the user signed in, and fetches new tokens.
+    /// If the session is still running, it goes on as it is.
     /// - Parameter reason: tells the user why the phone asks. It should be short and not name the app.
     public func unlock(reason: String) async throws(SignInError) -> Session {
         try await current.unlock(reason: reason) { [request, reader, vault] in
@@ -109,7 +115,7 @@ public struct SignetClient: Sendable {
         }
     }
 
-    /// Ends the session in the app and forgets the stored sign-in.
+    /// Ends the session in the app and forgets the stored sign-in. The server isn't told.
     public func signOut() async throws(SignInError) {
         try await current.end()
     }

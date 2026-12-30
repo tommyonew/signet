@@ -66,7 +66,7 @@ struct HomeView: View {
         case .signingIn: "Waiting for the sign-in page."
         case .signedIn(let session): "You are signed in." + warning(for: session)
         case .locked: "Your sign-in is saved on this iPhone."
-        case .unlocking: "Waiting for Face ID or Touch ID."
+        case .unlocking: "Opening your saved sign-in."
         case .unlocked(let session): "Your saved sign-in is open." + warning(for: session)
         case .failed(let error, _): error.message
         }

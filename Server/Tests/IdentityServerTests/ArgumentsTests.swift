@@ -19,7 +19,16 @@ struct ArgumentsTests {
         #expect(!weakened.noticesReuse)
     }
 
+    @Test("give the server a second port with another key only if a drill asks")
+    func impostor() throws {
+        let plain = try #require(Arguments([]))
+        #expect(plain.impostorPort == nil)
+        let two = try #require(Arguments(["--impostor-port", "8445"]))
+        #expect(two.impostorPort == 8445 && two.port == 8443)
+    }
+
     @Test("are refused when they make no sense", arguments: [
+        ["--impostor-port"], ["--impostor-port", "0"], ["--impostor-port", "8443"],
         ["--open"], ["--port"], ["--port", "none"], ["--port", "70000"], ["--port", "0"], ["--certs"], ["extra"],
     ])
     func nonsense(words: [String]) {

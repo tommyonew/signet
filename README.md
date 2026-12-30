@@ -2,7 +2,7 @@
 
 Signet is a small iOS sign-in library with a demo app. It is being built to prove its security by attacking itself: one command will run eight attacks and show that each one is refused.
 
-**Where it stands:** the demo app signs a user in on the page of a test server and keeps the sign-in behind Face ID or Touch ID. A stored sign-in opens with new tokens from the server. Four of the eight attacks, D2 to D5, are refused. D5 has passed only with a stand-in for the phone’s Keychain, so it isn’t proven yet.
+**Where it stands:** the demo app signs a user in on the page of a test server and keeps the sign-in behind Face ID or Touch ID. A stored sign-in opens with new tokens from the server. The library talks only to a server whose key it knows. Five of the eight attacks, D1 to D5, are refused. D5 has passed only with a stand-in for the phone’s Keychain, so it isn’t proven yet.
 
 ## Try it
 
@@ -32,7 +32,8 @@ import SignetKit
 let client = SignetClient(settings: SignInSettings(
     issuer: "https://localhost:8443",
     clientID: "signet-demo",
-    callback: "io.github.tommyonew.signet:/callback"))
+    callback: "io.github.tommyonew.signet:/callback",
+    pins: ["<the pin of the server’s key>", "<the pin of its backup key>"]))
 
 // `browser` is SwiftUI’s `@Environment(\.webAuthenticationSession)`.
 let session = try await client.signIn(with: browser)
@@ -52,12 +53,15 @@ try await client.signOut()
 - **Each sign-in has new secret values:** a PKCE key with `S256`, a `state` and a `nonce`, with 256 random bits each.
 - **An answer counts only if its `state` is the one of this sign-in.** The library checks that before it uses anything else in the answer, and otherwise sends nothing to the server.
 - **The ID token says who signed in, and the library checks it first.** It must be signed with ES256 by a key that the server publishes, and made by this server, for this app and for this sign-in, by its `nonce`. Its times must be right, and the two clocks may differ by 60 seconds. The library never takes the way of checking from the token.
+- **The library sends nothing to a server whose key it doesn’t know.** First the phone checks the server’s certificate as always. Then the key in it must be one of the `pins`, or the call fails with `untrustedServer`, and the session stays as it is. This protects the library’s own requests. It can’t protect the sign-in page, because that opens in the system’s browser, which checks only the certificate. So a wrong server may get the password there before the library refuses it. Then `signIn` fails with `untrustedServerAtSignIn`, and your app should tell the user to change the password.
+- **There are always two pins or more:** the key in use, and a backup key whose private half the server keeps apart. With fewer, nobody can sign in. When the server changes to the backup key, the app goes on, and its next version brings a new backup. A pin is the Base64 SHA-256 of a P-256 public key in DER; `scripts/setup` shows how OpenSSL makes one.
 - **Codes and tokens** go to the server over `https` only, and never follow it to another address. A session, a token or an error never shows them when it is printed.
 - **Only the refresh token is stored,** in the Keychain. A sign-in stores it only after the ID token was checked. It opens only for a face or finger that was enrolled when the user signed in. It needs a passcode, and it never moves to another phone. If the phone can’t lock it like that, nothing is stored: the user is signed in, and `session.isKept` is false.
 - **Use one client for each server,** and keep it for as long as the app runs. It has one session at a time. Sign-ins, sign-outs and unlocks take turns, and a new sign-in or a sign-out ends the session before it.
-- **The access token stays in memory.** `accessToken()` gives the one that the app has, and fetches a new one when less than 30 seconds of its life are left. Ten calls at once send one request.
-- **Each refresh token works once.** A refresh, and so also `unlock`, gives new tokens, and the new refresh token takes the place of the stored one at once, because the old one is spent. If the stored one is gone, because a face or finger was added or the user has signed out, nothing is stored and the session ends.
+- **The access token stays in memory.** `accessToken()` gives the one that the app has, and fetches a new one when less than 30 seconds of its life are left, counted from the moment the app asked for it. Ten calls at once send one request.
+- **Each refresh token works once.** A refresh gives new tokens, and so does `unlock` unless the session is still running. The new refresh token takes the place of the stored one at once, because the old one is spent. If the stored one is gone, because a face or finger was added or the user has signed out, nothing is stored and the session ends. If the phone can’t store the new one, the session goes on, but the next start of the app needs a new sign-in.
 - **A session ends for good** when the server refuses its refresh token, or when a new ID token is wrong or names another user. The stored sign-in is deleted, and the user signs in again. If the server can’t be reached, the session goes on, and the next call tries again. But if only the server’s answer got lost, the app is left with a spent token, and the next refresh ends the session.
+- **A sign-out works on the phone only.** It deletes the stored sign-in and drops the tokens. The server isn’t told, so a stolen copy of the newest refresh token would still work there.
 - **For Face ID,** your app’s `Info.plist` must say why it asks, under `NSFaceIDUsageDescription`.
 
 ## The attacks
@@ -66,12 +70,13 @@ Each attack is made twice in the same way: on the library as it ships, which mus
 
 | Drill | Attack | What refuses it | The weakened version |
 | --- | --- | --- | --- |
+| D1 | Swaps the server’s certificate for one the phone also trusts | The key in it isn’t one of the two pins. The app’s refresh token still works afterwards, so it was never sent | Checks only what the phone checks |
 | D2 | Sends an ID token that is unsigned, signed by another key, or meant for another app | The checks of the ID token, and nothing is stored | Takes the user’s name from the token without a check |
 | D3 | Replays an old sign-in answer: an old code, and an old ID token | Its `state`, and the `nonce` in the token, belong to another sign-in | Uses the same secret values in every sign-in |
 | D4 | Uses a stolen refresh token after the app has used it | The server, which ends the whole session for the thief and the app | A second server that accepts spent tokens |
 | D5 | Adds a new face to the phone and opens the stored sign-in with it | The lock of the stored token, which takes only the faces that were enrolled at the sign-in | Uses a lock that takes every enrolled face |
 
-The attacks run in a separate drill build of the demo app, made with the release settings. They fill in the server’s page themselves, so no browser opens. The app’s own tests sign in through the real one. The weakened versions of the library live in `Sources/SignetDrills`, and the normal app doesn’t contain them. For D4, `make drill` starts a second test server on port 8444 with one defence off. The other four attacks aren’t built yet.
+The attacks run in a separate drill build of the demo app, made with the release settings. They fill in the server’s page themselves, so no browser opens. The app’s own tests sign in through the real one. The weakened versions of the library live in `Sources/SignetDrills`, and the normal app doesn’t contain them. For D4, `make drill` starts a second test server on port 8444 with one defence off. For D1, the first server also answers on port 8445, with a certificate that the app has no pin for. One of the app’s own tests signs in there too, and checks that the app tells the user to change the password. The other three attacks aren’t built yet.
 
 **D5 needs a real iPhone.** The simulator’s Keychain opens every item without asking for a face. So in `make drill`, a small model plays the phone. It shows that the library asks for the right lock and copes with the refusal, not that the phone obeys. For the real thing, connect one iPhone with Face ID and developer mode:
 
@@ -105,10 +110,10 @@ It is a small Swift program for tests and the demo. It must never face the inter
 - **Users:** they are made up: `ayu` with the password `made-up-1`, and `bima` with `made-up-2`.
 - **Apps:** it knows the demo app and one made-up neighbour. D2 needs a real token that is meant for somebody else.
 - **Codes:** a sign-in gives a code that works once, within 60 seconds, and only for the app that asked for it, with the right PKCE verifier. The app swaps it for an ID token signed with ES256, an access token and a refresh token.
-- **Refresh tokens:** each one works once, only for the app that signed in, and gives new tokens. If a spent one comes back, two people hold it, so the server ends the whole session. The flag `--accept-spent-tokens` switches that off, for the control of D4 only.
+- **Refresh tokens:** each one works once, only for the app that signed in, and gives new tokens. If a spent one comes back, two people hold it, so the server ends the whole session. The flag `--accept-spent-tokens` switches that off, for the control of D4 only. A refresh token that is never used again stays good until the server stops.
 - **Access tokens:** the server gives them for 300 seconds, but nothing asks for one yet.
 - **Reach:** it listens on `127.0.0.1` only. The flag `--lan` opens it to the local network.
-- **Keys:** `make setup` makes a test authority and a certificate for `localhost` on your Mac. They last 90 days, stay in `certs` and are never committed. The authority’s own key is thrown away at once. The server keeps its TLS key in memory, not in your login Keychain, and it makes a new signing key each time it starts.
+- **Keys:** `make setup` makes a test authority and three certificates for `localhost` on your Mac: one for the key in use, one for the backup key, and one for D1. It writes the pins of the first two into `certs`, and the app’s build puts them into its `Info.plist`. The files last 90 days, stay in `certs` and are never committed. The authority’s own key is thrown away at once. The server keeps its TLS key in memory, not in your login Keychain, and it makes a new signing key each time it starts.
 - **Log:** one line for each request, with the address and the result, and never a code or a token.
 
 ## What was tested, and on what
@@ -117,7 +122,7 @@ It is a small Swift program for tests and the demo. It must never face the inter
 - The server and the library’s rules were tested on a Mac with macOS 26.6.2.
 - The app and the drill were tested on the iPhone 17 simulator with iOS 27.3, the one version installed. The app is built for iOS 17 or later, but no earlier version was tested.
 - The Keychain’s lock can’t be tested on the simulator, which doesn’t have one. The app’s own test there shows only that a sign-in is stored, found after a restart, opened with new tokens and deleted.
-- D4 was tested against the test server on the same Mac, with the app on the simulator.
+- D1 and D4 were tested against the test server on the same Mac, with the app on the simulator.
 - **D5 is not proven on a real iPhone.** It was tried once, on an iPhone 11 with iOS 27.3.1. Both test items were stored, and both opened with the enrolled face. After a second face was added, the library’s item was gone, as it should be. But the control stayed closed too, for a reason that isn’t known, so the attack proved nothing. The drill was repaired since, and the attack hasn’t been repeated.
 - Nothing else was tested on a real iPhone. The sign-in and the refresh were not.
 - The GitHub Actions file, `.github/workflows/checks.yml`, has never run. It is unproven until the first push.

@@ -28,7 +28,7 @@ extension Drill {
     /// Sends the address that the page gave at the end of the earlier sign-in.
     @MainActor
     private static func replayCode(_ version: Version) async -> Outcome {
-        let client = client(version, send: HTTPS.shared.send)
+        let client = client(version, send: HTTPS.app.send)
         var oldAnswer: URL?
         do throws(SignInError) {
             _ = try await client.signIn { page, _ in

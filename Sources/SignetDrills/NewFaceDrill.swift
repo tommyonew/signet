@@ -24,7 +24,7 @@ extension Drill {
         case .weakened: Vault(settings: .testServer, store: phone, lock: .anyFace)
         }
         // Another start of the app, with nothing in memory.
-        let client = SignetClient(settings: .testServer, vault: vault, send: HTTPS.shared.send)
+        let client = SignetClient(settings: .testServer, vault: vault, send: HTTPS.app.send)
         do throws(SignInError) {
             guard try await signInAndUnlock(vault) else { return .unclear("the phone kept something else") }
         } catch {
@@ -52,7 +52,7 @@ extension Drill {
     /// Whether Ayu can sign in, and open the stored sign-in in the next start of the app.
     @MainActor
     private static func signInAndUnlock(_ vault: Vault) async throws(SignInError) -> Bool {
-        func start() -> SignetClient { SignetClient(settings: .testServer, vault: vault, send: HTTPS.shared.send) }
+        func start() -> SignetClient { SignetClient(settings: .testServer, vault: vault, send: HTTPS.app.send) }
         let session = try await start().signIn { page, _ in try await Visitor.ayu.signIn(on: page) }
         guard session.isKept else { return false }
         return try await start().unlock(reason: "Drill").user == Visitor.ayu.name
@@ -120,7 +120,10 @@ enum NewFaceOnPhone {
         say("D5  After the new face, with the library's lock: \(refusal.map { "refused (\($0))" } ?? "NOT REFUSED")")
         let control = await open(weakened, reason: "After the new face, with the weakened lock")
         say("        control, with a lock that takes every enrolled face: \(control.map { "REFUSED (\($0)), so this drill proves nothing yet" } ?? "it opens")")
-        guard refusal == .nothingStored, control == nil else { return false }
+        guard refusal == .nothingStored, control == nil else {
+            say("        The drill deleted nothing, so you can try this half again.")
+            return false
+        }
         let isKept = (try? await real.keep(text)) == true, problem = await open(real, reason: "A new sign-in, with the library's lock")
         say("D5  A new sign-in is \(isKept ? "stored" : "NOT STORED"), and \(problem.map { "it stays closed (\($0))" } ?? "it opens")")
         for vault in [real, weakened] { try? await vault.forget() }

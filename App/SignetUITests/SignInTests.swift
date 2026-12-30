@@ -84,25 +84,45 @@ final class SignInTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["User: ayu"].exists)
     }
 
-    /// The simulator's Keychain never asks for a face, so this shows only that the sign-in is stored and found again.
+    /// The simulator's Keychain never asks for a face, so this shows only that the sign-in is stored and found again. The
+    /// second restart opens the token that the first one stored: the older one is spent, and the server would refuse it.
     func testTheSignInIsStillThereAfterARestart() {
         openPage()
         fill(password: "made-up-1")
         XCTAssertTrue(app.staticTexts["You are signed in."].waitForExistence(timeout: 30))
 
-        app.terminate()
-        app.launch()
-        XCTAssertTrue(app.staticTexts["Your sign-in is saved on this iPhone."].waitForExistence(timeout: 10))
-        app.buttons["Unlock"].tap()
-        XCTAssertTrue(app.staticTexts["Your saved sign-in is open."].waitForExistence(timeout: 30))
-        // The phone doesn't store the name. It comes from the server, with the new tokens.
-        XCTAssertTrue(app.staticTexts["User: ayu"].exists)
+        for _ in 1...2 {
+            app.terminate()
+            app.launch()
+            XCTAssertTrue(app.staticTexts["Your sign-in is saved on this iPhone."].waitForExistence(timeout: 10))
+            app.buttons["Unlock"].tap()
+            XCTAssertTrue(app.staticTexts["Your saved sign-in is open."].waitForExistence(timeout: 30))
+            // The phone doesn't store the name. It comes from the server, with the new tokens.
+            XCTAssertTrue(app.staticTexts["User: ayu"].exists)
+        }
 
         app.buttons["Sign out"].tap()
         XCTAssertTrue(app.staticTexts["You are signed out."].waitForExistence(timeout: 10))
         app.terminate()
         app.launch()
         XCTAssertTrue(app.staticTexts["You are signed out."].waitForExistence(timeout: 10))
+    }
+
+    /// The browser opens the impostor's page, because the phone trusts its certificate. The library refuses it only
+    /// afterwards, so by then it may know the password, and the app must say so.
+    func testTheAppWarnsAboutAPasswordThatWentToAnImpostor() {
+        app.terminate()
+        app.launchArguments = ["-issuer", "https://localhost:8445"]
+        app.launch()
+        openPage()
+        fill(password: "made-up-1")
+
+        let message = app.staticTexts["message"]
+        let warns = NSPredicate(format: "label CONTAINS %@ AND NOT label CONTAINS %@", "change your password", "sent it nothing")
+        expectation(for: warns, evaluatedWith: message)
+        waitForExpectations(timeout: 30)
+        XCTAssertTrue(app.buttons["Sign in"].exists)
+        XCTAssertFalse(app.staticTexts["User: ayu"].exists)
     }
 
     func testClosingThePageSignsNobodyIn() {

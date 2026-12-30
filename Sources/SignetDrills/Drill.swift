@@ -61,7 +61,7 @@ struct Report: Sendable {
 
 extension Drill {
     /// Every drill, in the order of the list in the README.
-    static let all: [Drill] = [.forgedToken, .oldAnswer, .stolenToken, .newFace]
+    static let all: [Drill] = [.otherCertificate, .forgedToken, .oldAnswer, .stolenToken, .newFace]
 
     func run() async -> Report {
         var results: [Report.Result] = []

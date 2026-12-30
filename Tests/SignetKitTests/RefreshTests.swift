@@ -9,7 +9,7 @@ import Testing
 /// ID tokens are just the user's name.
 actor RotatingServer {
     /// A slow server is honest, but takes five seconds, unless the app gives the request up.
-    enum Mood { case honest, silent, broken, over, odd, slow }
+    enum Mood { case honest, silent, broken, over, odd, slow, garbled, forbidding, impostor }
 
     /// The refresh tokens that came in, in this order.
     private(set) var asked: [String] = []
@@ -18,16 +18,24 @@ actor RotatingServer {
     private(set) var givenUp = 0
     private var number = 1
     private var mood = Mood.honest
-    private var life: Int
+    private let life: Int
+    private let laterLife: Int
     private var user = "ayu"
+    private var delay = Duration.zero
     private var isHeld = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
-    /// - Parameter life: how many seconds an access token is good. After a refresh, it is always 300.
-    init(life: Int = 300) { self.life = life }
+    /// - Parameters:
+    ///   - life: how many seconds the access token of a sign-in is good.
+    ///   - laterLife: the same for the one of a refresh.
+    init(life: Int = 300, laterLife: Int = 300) {
+        self.life = life
+        self.laterLife = laterLife
+    }
 
     func becomes(_ mood: Mood) { self.mood = mood }
     func names(_ user: String) { self.user = user }
+    func takes(_ delay: Duration) { self.delay = delay }
 
     /// Keeps the answers to a refresh back until `letGo`.
     func hold() { isHeld = true }
@@ -44,7 +52,11 @@ actor RotatingServer {
             let response = try #require(HTTPURLResponse(url: address, statusCode: status, httpVersion: nil, headerFields: nil))
             return (Data(body.utf8), response)
         }
-        guard form.contains("grant_type=refresh_token") else { return try answer(200, tokens(life: life)) }
+        try await Task.sleep(for: delay)
+        guard form.contains("grant_type=refresh_token") else {
+            guard mood != .impostor else { throw URLError(.cancelled) }
+            return try answer(200, tokens(life: life))
+        }
 
         lastForm = form
         let token = form.first { $0.hasPrefix("refresh_token=") }?.dropFirst("refresh_token=".count)
@@ -63,9 +75,12 @@ actor RotatingServer {
         case .silent: throw URLError(.networkConnectionLost)
         case .broken: return try answer(503, "")
         case .odd: return try answer(400, #"{"error":"invalid_request"}"#)
+        case .garbled: return try answer(200, "{}")
+        case .impostor: throw URLError(.cancelled)
+        case .forbidding: return try answer(403, #"{"error":"invalid_grant"}"#)
         case .honest where token == good[...], .slow where token == good[...]:
             number += 1
-            return try answer(200, tokens(life: 300))
+            return try answer(200, tokens(life: laterLife))
         case .honest, .slow, .over: return try answer(400, #"{"error":"invalid_grant"}"#)
         }
     }
@@ -129,11 +144,14 @@ private actor SlowPhone: ItemStore {
 private actor WordReader: IDTokenReader {
     private(set) var nonces: [String?] = []
     private var problem: SignetDomain.SignInError?
+    private var delay = Duration.zero
 
+    func takes(_ delay: Duration) { self.delay = delay }
     func fails(with problem: SignetDomain.SignInError?) { self.problem = problem }
 
-    func user(in token: String, nonce: String?) throws(SignetDomain.SignInError) -> String {
+    func user(in token: String, nonce: String?) async throws(SignetDomain.SignInError) -> String {
         nonces.append(nonce)
+        try? await Task.sleep(for: delay)
         if let problem { throw problem }
         return token
     }
@@ -211,6 +229,19 @@ struct RefreshTests {
         #expect(asked == (isRefreshed ? 1 : 0))
     }
 
+    /// The app can't know when the server answered, so it counts from its own question, and not from the end of its checks.
+    @Test("counts the life of an access token from the question", arguments: [false, true], [false, true])
+    func slowAnswer(isRefresh: Bool, isServerSlow: Bool) async throws {
+        let server = isRefresh ? RotatingServer(life: 0, laterLife: 31) : RotatingServer(life: 31)
+        if isServerSlow { await server.takes(.milliseconds(1500)) } else { await reader.takes(.milliseconds(1500)) }
+        let session = try await signIn(client(server))
+        if isRefresh { try await session.keeper.newTokens() }
+        await server.takes(.zero)
+        await reader.takes(.zero)
+        let token = try await session.accessToken()
+        #expect(token == (isRefresh ? "access-3" : "access-2"))
+    }
+
     @Test("goes on for the others when one of them stops waiting")
     func cancelledCaller() async throws {
         let server = RotatingServer(life: 0)
@@ -242,6 +273,7 @@ struct RefreshTests {
 
     @Test("survives a server that can’t be reached or has a problem", arguments: [
         (.silent, .serverNotReached), (.broken, .refusedByServer), (.odd, .refusedByServer),
+        (.garbled, .unreadableAnswer), (.forbidding, .refusedByServer), (.impostor, .untrustedServer),
     ] as [(RotatingServer.Mood, SignInError)])
     func trouble(mood: RotatingServer.Mood, expected: SignetDomain.SignInError) async throws {
         let server = RotatingServer()
@@ -255,6 +287,20 @@ struct RefreshTests {
         #expect(tokens.access == "access-2")
     }
 
+    /// The browser has shown the page of some server by then, and it doesn't know the pins. So the user has to hear more than
+    /// that the library sent nothing.
+    @Test("doesn’t begin with a server that the app doesn’t know, and says that the page may have been a wrong one too")
+    func wrongServerAtSignIn() async throws {
+        let server = RotatingServer()
+        await server.becomes(.impostor)
+        await #expect(throws: SignInError.untrustedServerAtSignIn) { _ = try await signIn(client(server)) }
+        await server.becomes(.honest)
+        await reader.fails(with: .untrustedServer)
+        await #expect(throws: SignInError.untrustedServerAtSignIn) { _ = try await signIn(client(server)) }
+        let contents = await phone.contents
+        #expect(contents.isEmpty)
+    }
+
     @Test("stays the session of the same user")
     func otherUser() async throws {
         let server = RotatingServer()
@@ -266,6 +312,39 @@ struct RefreshTests {
         #expect(contents.isEmpty)
         let nonces = await reader.nonces
         #expect(nonces == ["nonce-1", nil])
+    }
+
+    @Test("tells two spellings of the same letter apart in a name")
+    func spelling() async throws {
+        let server = RotatingServer()
+        await server.names("ren\u{E9}")
+        let session = try await signIn(client(server))
+        await server.names("rene\u{301}")
+        await #expect(throws: SignInError.untrustedIDToken) { try await session.keeper.newTokens() }
+    }
+
+    @Test("holds no token after its end", arguments: [false, true])
+    func empty(isEndedByServer: Bool) async throws {
+        let server = RotatingServer()
+        let client = client(server), session = try await signIn(client)
+        if isEndedByServer {
+            await server.becomes(.over)
+            _ = try? await session.keeper.newTokens()
+        } else {
+            try await client.signOut()
+        }
+        let tokens = await session.tokens
+        let isEmpty = tokens.access.isEmpty && tokens.refresh.isEmpty && tokens.id.isEmpty
+        #expect(isEmpty)
+    }
+
+    @Test("leaves the way free after a sign-out that failed", .timeLimit(.minutes(1)))
+    func failedSignOut() async throws {
+        let server = RotatingServer(), phone = SlowPhone()
+        let client = client(server, phone: phone)
+        _ = try await signIn(client)
+        await phone.isStuckNow()
+        for _ in 1...2 { await #expect(throws: SignInError.notForgotten) { try await client.signOut() } }
     }
 
     /// The old refresh token is spent by then, so the new one must not get lost.
@@ -302,8 +381,7 @@ struct RefreshTests {
 
     @Test("makes room for a newer one, and can’t store anything over it")
     func newerSignIn() async throws {
-        let server = RotatingServer(), other = RotatingServer()
-        await other.names("bima")
+        let server = RotatingServer()
         let client = client(server), old = try await signIn(client)
         await server.hold()
         let refresh = Task { try await old.keeper.newTokens() }
