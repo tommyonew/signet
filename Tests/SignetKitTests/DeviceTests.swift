@@ -331,6 +331,19 @@ struct DeviceSignTests {
         #expect(DeviceReadings.isInjected(path) == isForeign)
     }
 
+    /// `make audit` searches the finished app for the words on the list, so a text that is missing there could stay readable.
+    /// It also runs this test on the scrambled sources, where it shows that each text comes out right again.
+    @Test("look for nothing that the list of protected words leaves out")
+    func protectedWords() throws {
+        let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let words = try String(contentsOf: root.appending(path: "audit/protected-words.txt"), encoding: .utf8).split(separator: "\n").map(String.init)
+        #expect(DeviceReadings.toolFiles.count > 10)
+        #expect(DeviceReadings.toolLibraries.count > 10)
+        for text in DeviceReadings.toolFiles + DeviceReadings.toolLibraries + [DeviceReadings.forbiddenFolder] {
+            #expect(words.contains(text))
+        }
+    }
+
     @Test("are the real ones in every app")
     func asAnAppGetsIt() {
         #expect(SignetClient(settings: .test).device is DeviceReadings)

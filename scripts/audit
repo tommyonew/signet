@@ -1,0 +1,99 @@
+#!/bin/bash
+# D8: searches the finished app for the names and texts of the device checks, as
+# somebody would who wants to find the checks and switch them off. The app is the
+# release build for an iPhone, unsigned, because only there all of the checks are
+# compiled. The control is the same app without the scrambling and the stripping,
+# where the search must find every word.
+# It also shows that the app holds nothing from SignetDrills, and that the library
+# still does its work after the scrambling.
+# The full logs are in build/.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+limit="${BUILD_LIMIT:-600}"
+copy=build/scrambled
+products=build/DerivedData/Build/Products/Release-iphoneos
+place="$(mkdir -p build && mktemp -d build/audit.XXXXXX)"
+trap 'rm -rf "$place"' EXIT
+
+fail() {
+    [ $# -eq 1 ] || grep -hE 'error:|✘|\*\* .* FAILED|^limit:|^scramble failed' "$2" | sort -u | head -20 >&2 || tail -20 "$2" >&2
+    echo "make audit failed: $1.${2:+ Full log: $2}" >&2
+    exit 1
+}
+
+# usage: build <folder of the sources> <scheme> <log> [settings]
+build() {
+    local from="$1" scheme="$2" log="$3"
+    shift 3
+    scripts/limit "$limit" xcodebuild build -project "$from/App/Signet.xcodeproj" -scheme "$scheme" -configuration Release \
+        -destination 'generic/platform=iOS' -derivedDataPath "$from/build/DerivedData" CODE_SIGNING_ALLOWED=NO "$@" >"$log" 2>&1 ||
+        fail "the build of $scheme stopped" "$log"
+}
+
+# Writes down all that a reader finds in a folder: the bytes of each file, and the
+# names of its symbols in full, because Swift shortens a word that comes back.
+# usage: contents <folder> <result>
+contents() {
+    local file
+    [ -d "$1" ] || fail "$1 is missing"
+    while IFS= read -r -d '' file; do
+        cat "$file"
+        if /usr/bin/file -b "$file" | grep -q Mach-O; then xcrun nm -a "$file" 2>/dev/null | xcrun swift-demangle; fi
+    done < <(find "$1" -type f -print0) >"$2"
+    grep -qa __TEXT "$2" || fail "$1 holds no program"
+}
+
+# Prints each word that is in the contents.
+# usage: found <list of words> <contents>
+found() {
+    local word
+    while IFS= read -r word; do
+        if LC_ALL=C grep -qaF -- "$word" "$2"; then printf '%s\n' "$word"; fi
+    done <"$1"
+}
+
+# On one line, for a message.
+line() { paste -sd ',' - | sed 's/,/, /g'; }
+
+grep -vE '^(#|$)' audit/protected-words.txt >"$place/words"
+{
+    echo SignetDrills
+    # Shorter names could be a part of another word.
+    sed -nE 's/^(public |package |private |final )*(struct|class|enum|actor) ([A-Za-z]{8,}).*/\3/p' Sources/SignetDrills/*.swift
+} | sort -u >"$place/drills"
+
+scripts/setup >/dev/null
+scripts/limit 120 scripts/scramble "$copy" >build/scramble.log 2>&1 || fail "the sources could not be scrambled" build/scramble.log
+build "$copy" Signet build/audit-build.log
+build . Signet build/audit-plain.log DEPLOYMENT_POSTPROCESSING=NO
+build . SignetDrill build/audit-drill.log DEPLOYMENT_POSTPROCESSING=NO
+
+contents "$copy/$products/Signet.app" "$place/app"
+# It never ships, but it holds every name that the compiler knew. So it shows that the scrambling hides the words, and
+# not only the stripping.
+contents "$copy/$products/Signet.app.dSYM" "$place/symbols"
+contents "$products/Signet.app" "$place/plain"
+contents "$products/SignetDrill.app" "$place/drill"
+
+number="$(wc -l <"$place/words" | tr -d ' ')"
+echo "D8  Searches the app file for the names of the checks"
+left="$(cat "$place/app" "$place/symbols" >"$place/both" && found "$place/words" "$place/both")"
+[ -z "$left" ] || { echo "    the names of the checks: NOT REFUSED"; fail "$(wc -l <<<"$left" | tr -d ' ') of $number protected words are in the app: $(line <<<"$left")"; }
+echo "    the names of the checks: refused, none of the $number protected words is in the app"
+missed="$(found "$place/words" "$place/plain" | grep -vxFf - "$place/words" || true)"
+[ -z "$missed" ] || fail "without the scrambling, the search must find every word, or it proves nothing. It misses $(line <<<"$missed")"
+echo "        control, without the scrambling and the stripping: the attack succeeds"
+echo "RESULT D8 the names of the checks: passed"
+
+left="$(cat "$place/app" "$place/plain" >"$place/both" && found "$place/drills" "$place/both")"
+[ -z "$left" ] || fail "the normal app holds a part of SignetDrills: $(line <<<"$left")"
+missed="$(found "$place/drills" "$place/drill" | grep -vxFf - "$place/drills" || true)"
+[ -z "$missed" ] || fail "the search for SignetDrills proves nothing, because it misses in the drill build: $(line <<<"$missed")"
+echo "The normal app holds nothing from SignetDrills. The same search finds all $(wc -l <"$place/drills" | tr -d ' ') names in the drill build."
+
+{ scripts/limit "$limit" swift build --build-tests --package-path "$copy" && scripts/limit 300 swift test --skip-build --package-path "$copy"; } \
+    >build/audit-tests.log 2>&1 || fail "the library's tests don't pass on the scrambled sources" build/audit-tests.log
+passed="$(sed -nE 's/.*Test run with ([1-9][0-9]*) tests? .*passed.*/\1/p' build/audit-tests.log)"
+[ -n "$passed" ] || fail "no library test ran on the scrambled sources" build/audit-tests.log
+echo "$passed library tests passed on the scrambled sources, on this Mac"

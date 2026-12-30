@@ -1,0 +1,23 @@
+#!/usr/bin/env swift
+// Copies the app and the library to a folder. It changes nothing yet.
+// usage: scripts/scramble <folder>
+import Foundation
+
+func fail(_ reason: String) -> Never {
+    FileHandle.standardError.write(Data("scramble failed: \(reason)\n".utf8))
+    exit(1)
+}
+
+guard CommandLine.arguments.count == 2 else { fail("usage: scripts/scramble <folder>") }
+let files = FileManager.default, copy = URL(filePath: CommandLine.arguments[1])
+do {
+    try files.createDirectory(at: copy, withIntermediateDirectories: true)
+    for part in ["Package.swift", "Sources", "Tests", "App", "audit"] {
+        try? files.removeItem(at: copy.appending(path: part))
+        try files.copyItem(at: URL(filePath: part), to: copy.appending(path: part))
+    }
+    try? files.removeItem(at: copy.appending(path: "certs"))
+    try files.createSymbolicLink(at: copy.appending(path: "certs"), withDestinationURL: URL(filePath: "certs").absoluteURL)
+} catch {
+    fail("\(error)")
+}
