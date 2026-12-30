@@ -7,8 +7,10 @@ public actor IdentityServer {
     static let codeLife: TimeInterval = 60
     static let tokenLife = 300
 
-    /// What the app asked for when it opened the sign-in page.
+    /// What an app asked for when it opened the sign-in page.
     private struct Question {
+        var client: String
+        var address: String
         var challenge: String
         var state: String
         var nonce: String
@@ -67,23 +69,26 @@ public actor IdentityServer {
             return SignInPage.problem("The app’s question can’t be read.")
         }
         // An unknown app or address gets a page here. Sending the browser there would help an attacker.
-        guard values["client_id"] == settings.clientID, values["redirect_uri"] == settings.redirectURI else {
+        guard let client = values["client_id"], let address = settings.apps[client], values["redirect_uri"] == address else {
             return SignInPage.problem("This app or its address isn’t known here.")
         }
         let state = values["state"] ?? ""
-        guard let type = values["response_type"] else { return refuse("invalid_request", state) }
-        guard type == "code" else { return refuse("unsupported_response_type", state) }
-        guard (values["scope"] ?? "").split(separator: " ").contains("openid") else { return refuse("invalid_scope", state) }
+        func refuse(_ error: String) -> HTTPResponse {
+            sendBack(to: address, state.isEmpty ? ["error": error] : ["error": error, "state": state])
+        }
+        guard let type = values["response_type"] else { return refuse("invalid_request") }
+        guard type == "code" else { return refuse("unsupported_response_type") }
+        guard (values["scope"] ?? "").split(separator: " ").contains("openid") else { return refuse("invalid_scope") }
         guard !state.isEmpty, let nonce = values["nonce"],
               values["code_challenge_method"] == "S256",
               let challenge = values["code_challenge"], challenge.utf8.count == 43, challenge.isBase64URL
-        else { return refuse("invalid_request", state) }
+        else { return refuse("invalid_request") }
 
         let time = now()
         tickets = tickets.filter { $0.value.ends > time }
         let ticket = Random.token()
         tickets[ticket] = Ticket(
-            question: Question(challenge: challenge, state: state, nonce: nonce),
+            question: Question(client: client, address: address, challenge: challenge, state: state, nonce: nonce),
             ends: time + Self.ticketLife)
         return SignInPage.response(ticket: ticket)
     }
@@ -102,16 +107,12 @@ public actor IdentityServer {
         codes = codes.filter { $0.value.ends > time }
         let code = Random.token()
         codes[code] = Code(question: ticket.question, user: user, ends: time + Self.codeLife)
-        return sendBack(["code": code, "state": ticket.question.state])
+        return sendBack(to: ticket.question.address, ["code": code, "state": ticket.question.state])
     }
 
-    private func refuse(_ error: String, _ state: String) -> HTTPResponse {
-        sendBack(state.isEmpty ? ["error": error] : ["error": error, "state": state])
-    }
-
-    private func sendBack(_ values: [String: String]) -> HTTPResponse {
+    private func sendBack(to address: String, _ values: [String: String]) -> HTTPResponse {
         let query = values.sorted { $0.key < $1.key }.map { "\($0.key)=\(Form.escape($0.value))" }.joined(separator: "&")
-        return HTTPResponse(status: 303, headers: ["Location": "\(settings.redirectURI)?\(query)"])
+        return HTTPResponse(status: 303, headers: ["Location": "\(address)?\(query)"])
     }
 
     // MARK: Tokens
@@ -129,7 +130,7 @@ public actor IdentityServer {
               let verifier = values["code_verifier"] else {
             return json(400, ["error": "invalid_request"])
         }
-        guard let code = found, code.ends > now(), client == settings.clientID, address == settings.redirectURI,
+        guard let code = found, code.ends > now(), client == code.question.client, address == code.question.address,
               (43...128).contains(verifier.utf8.count),
               Data(SHA256.hash(data: Data(verifier.utf8))).base64URL == code.question.challenge
         else { return json(400, ["error": "invalid_grant"]) }
@@ -140,7 +141,7 @@ public actor IdentityServer {
                 access_token: Random.token(),
                 refresh_token: Random.token(),
                 id_token: key.token(for: SigningKey.Claims(
-                    iss: settings.issuer, sub: code.user, aud: settings.clientID, nonce: code.question.nonce,
+                    iss: settings.issuer, sub: code.user, aud: code.question.client, nonce: code.question.nonce,
                     iat: time, exp: time + Self.tokenLife))))
         } catch {
             return json(500, ["error": "server_error"])

@@ -26,17 +26,29 @@ final class SignInTests: XCTestCase {
 
     private func openPage() {
         app.buttons["Sign in"].tap()
-        XCTAssertTrue(shows(app.webViews.textFields["Name"]))
+        // The first page after the simulator has started can take more than half a minute on a busy Mac.
+        XCTAssertTrue(shows(app.webViews.textFields["Name"], within: 90))
     }
 
     private func fill(password: String) {
         let name = app.webViews.textFields["Name"], word = app.webViews.secureTextFields["Password"]
         XCTAssertTrue(shows(name))
-        name.tap()
-        name.typeText("ayu")
-        word.tap()
-        word.typeText(password)
+        type("ayu", into: name)
+        type(password, into: word)
         app.webViews.buttons["Sign in"].tap()
+    }
+
+    /// Types into a field of the page and makes sure that the text arrived. What is typed before the keyboard is up
+    /// gets lost, and then the page would refuse the sign-in for the wrong reason.
+    private func type(_ text: String, into field: XCUIElement) {
+        field.tap()
+        // With a hardware keyboard there is none on the screen, so its absence is no failure.
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 10)
+        field.typeText(text)
+        // The page shows a password as dots, so only the length can be compared.
+        let arrived = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value MATCHES %@", ".{\(text.count)}"), object: field)
+        XCTAssertEqual(XCTWaiter().wait(for: [arrived], timeout: 10), .completed, "The page didn’t get what was typed.")
     }
 
     func testTheUserSignsInOnTheServersPage() {
@@ -50,6 +62,17 @@ final class SignInTests: XCTestCase {
         fill(password: "made-up-1")
         // The page closes now, and so does any question about the password. A tap on it could come too late and fail.
         XCTAssertTrue(app.staticTexts["You are signed in."].waitForExistence(timeout: 30))
+    }
+
+    func testTheAppShowsWhoSignedIn() {
+        openPage()
+
+        fill(password: "made-up-1")
+
+        XCTAssertTrue(app.staticTexts["User: ayu"].waitForExistence(timeout: 30))
+        app.buttons["Sign out"].tap()
+        XCTAssertTrue(app.staticTexts["You are signed out."].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["User: ayu"].exists)
     }
 
     func testClosingThePageSignsNobodyIn() {

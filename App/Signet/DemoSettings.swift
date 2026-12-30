@@ -14,6 +14,7 @@ extension SignInError {
         case .pageNotShown: "The sign-in page could not be opened."
         case .answerFromAnotherSignIn: "This answer belongs to another sign-in, so it was refused. Please try again."
         case .unreadableAnswer: "The server’s answer makes no sense, so it was refused."
+        case .untrustedIDToken: "The server’s proof of who you are was refused. If this happens again, check the date and time on this iPhone."
         case .refusedByServer: "The server refused the sign-in."
         case .serverNotReached: "The server can’t be reached."
         case .unusableSettings: "This app’s server address is wrong."

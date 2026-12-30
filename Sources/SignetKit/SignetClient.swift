@@ -9,6 +9,8 @@ public typealias SignInError = SignetDomain.SignInError
 
 /// A signed-in user. It describes itself without its tokens.
 public struct Session: Sendable, Hidden {
+    /// The server's name for the user, from the checked ID token.
+    public let user: String
     package let tokens: Tokens
 }
 
@@ -19,18 +21,21 @@ public struct SignetClient: Sendable {
 
     private let settings: SignInSettings
     private let newValues: @Sendable () -> SignInValues
+    private let reader: any IDTokenReader
     private let send: HTTPS.Send
 
     public init(settings: SignInSettings) {
         self.init(settings: settings, send: HTTPS.shared.send)
     }
 
+    /// Without another `reader`, every ID token goes through `IDTokenCheck`.
     package init(
         settings: SignInSettings, newValues: @escaping @Sendable () -> SignInValues = { SignInValues() },
-        send: @escaping HTTPS.Send
+        reader: (any IDTokenReader)? = nil, send: @escaping HTTPS.Send
     ) {
         self.settings = settings
         self.newValues = newValues
+        self.reader = reader ?? IDTokenCheck(settings: settings, send: send)
         self.send = send
     }
 
@@ -60,6 +65,7 @@ public struct SignetClient: Sendable {
             throw .pageNotShown
         }
         let code = try attempt.code(from: answer)
-        return Session(tokens: try await TokenRequest(settings: settings, send: send).tokens(for: code, proof: attempt.values.proof))
+        let tokens = try await TokenRequest(settings: settings, send: send).tokens(for: code, proof: attempt.values.proof)
+        return Session(user: try await reader.user(in: tokens.id, nonce: attempt.values.nonce), tokens: tokens)
     }
 }

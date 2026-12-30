@@ -144,14 +144,27 @@ struct SignInAttemptTests {
         #expect(throws: SignInError.refusedByServer) { _ = try attempt.code(from: answer) }
     }
 
+    @Test("opens the page below the server’s address", arguments: [
+        ("https://localhost:8443", "/authorize"), ("https://localhost:8443/", "/authorize"),
+        ("https://localhost:8443/a", "/a/authorize"), ("https://localhost:8443/a/", "/a/authorize"),
+    ])
+    func path(issuer: String, expected: String) throws {
+        var settings = SignInSettings.test
+        settings.issuer = issuer
+        let path = try SignInAttempt(settings: settings, values: .madeUp).page.path()
+        #expect(path == expected)
+    }
+
     @Test("needs an https server and a callback address of its own", arguments: [
         ("http://localhost:8443", "io.github.tommyonew.signet:/callback"),
         ("localhost:8443", "io.github.tommyonew.signet:/callback"),
         ("https://", "io.github.tommyonew.signet:/callback"),
         ("https://localhost?x=1", "io.github.tommyonew.signet:/callback"),
+        ("https://localhost#x", "io.github.tommyonew.signet:/callback"),
         ("", "io.github.tommyonew.signet:/callback"),
         ("https://localhost:8443", "/callback"),
         ("https://localhost:8443", "http://localhost/callback"),
+        ("https://localhost:8443", "HTTPS://localhost/callback"),
         ("https://localhost:8443", "io.github.tommyonew.signet:/callback?x=1"),
         ("https://localhost:8443", "io.github.tommyonew.signet:/callback#x"),
         ("https://localhost:8443", ""),

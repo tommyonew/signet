@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # The drills that must be there. A drill that goes missing fails the run.
-wanted="D3"
+wanted="D2 D3"
 simulator="${SIMULATOR:-iPhone 17}"
 app=io.github.tommyonew.signet.drill
 

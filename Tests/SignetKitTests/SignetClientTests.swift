@@ -25,13 +25,18 @@ actor FakeServer {
     }
 }
 
+/// Takes any ID token. These tests are about the steps around it, and `IDTokenTests` is about the token.
+private struct AnyToken: IDTokenReader {
+    func user(in token: String, nonce: String) -> String { "ayu" }
+}
+
 @MainActor
 @Suite("The library")
 struct SignetClientTests {
     private let answer = "io.github.tommyonew.signet:/callback?code=code-1&state=state-1"
 
     private func client(_ server: FakeServer) -> SignetClient {
-        SignetClient(settings: .test, newValues: { .madeUp }, send: server.send)
+        SignetClient(settings: .test, newValues: { .madeUp }, reader: AnyToken(), send: server.send)
     }
 
     @Test("opens the page and swaps the code for tokens")
@@ -190,5 +195,13 @@ struct HTTPSTests {
         let stores = [settings.httpCookieStorage, settings.urlCache, settings.urlCredentialStorage] as [AnyObject?]
         let kept = stores.compactMap { $0 }.count
         #expect(kept == 0)
+    }
+
+    @Test("gives up on a server that is silent or slow")
+    func timeLimits() {
+        let settings = URLSessionConfiguration.default
+        _ = HTTPS(settings: settings)
+        #expect(settings.timeoutIntervalForRequest <= 15)
+        #expect(settings.timeoutIntervalForResource <= 30)
     }
 }

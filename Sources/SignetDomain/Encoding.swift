@@ -9,6 +9,13 @@ extension Data {
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
     }
+
+    /// Reads what `base64URL` writes. Anything else gives nil, also the usual alphabet and padding.
+    package init?(base64URL text: some StringProtocol) {
+        guard !text.contains(where: { "+/=".contains($0) }) else { return nil }
+        let plain = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        self.init(base64Encoded: plain + String(repeating: "=", count: (4 - plain.utf8.count % 4) % 4))
+    }
 }
 
 enum Random {

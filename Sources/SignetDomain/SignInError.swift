@@ -8,6 +8,8 @@ public enum SignInError: Error, Equatable, Sendable, CaseIterable {
     case answerFromAnotherSignIn
     /// The answer has not the form that it should have.
     case unreadableAnswer
+    /// The ID token isn't one that this server signed for this app and this sign-in, or its time has passed.
+    case untrustedIDToken
     case refusedByServer
     case serverNotReached
     /// The settings hold no `https` address or no usable callback address.
