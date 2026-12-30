@@ -1,5 +1,7 @@
 #!/bin/bash
-# Makes the test authority and the server's certificate on this Mac, in certs/.
+# Makes the test authority and three certificates for localhost on this Mac, in
+# certs/: one with the server's key, one with its backup key, and one with a key
+# that the app doesn't know, for D1. It also writes down the pins of the first two.
 # The authority's own key is thrown away at the end, so nobody can use it to
 # sign anything else. The files are made again when fewer than 14 days are left.
 set -Eeuo pipefail
@@ -15,10 +17,17 @@ exec 9>build/setup.lock
 # So a folder that is here now belongs to a run that was killed, and it may hold keys.
 rm -rf build/setup.??????
 : >build/setup.log
-if [ -s certs/server.p12 ] && [ -s certs/passphrase ] && [ -s certs/ca.pem ] &&
-    ssl x509 -in certs/server.pem -noout -checkend $((14 * 86400)) >/dev/null &&
-    ssl verify -CAfile certs/ca.pem certs/server.pem >/dev/null &&
-    ssl pkcs12 -in certs/server.p12 -passin file:certs/passphrase -noout; then
+good() {
+    [ -s certs/passphrase ] && [ -s certs/ca.pem ] && [ -s certs/pins ] && [ -s certs/pins.xcconfig ] || return 1
+    local name
+    for name in server next other; do
+        [ -s "certs/$name.p12" ] &&
+            ssl x509 -in "certs/$name.pem" -noout -checkend $((14 * 86400)) >/dev/null &&
+            ssl verify -CAfile certs/ca.pem "certs/$name.pem" >/dev/null &&
+            ssl pkcs12 -in "certs/$name.p12" -passin file:certs/passphrase -noout || return 1
+    done
+}
+if good; then
     echo "The certificates in certs/ are still good."
     exit 0
 fi
@@ -55,16 +64,31 @@ END
 
 ssl ecparam -name prime256v1 -genkey -noout -out "$new/ca.key"
 ssl req -x509 -new -sha256 -days 90 -config "$new/ca.cnf" -key "$new/ca.key" -out "$new/ca.pem"
-ssl ecparam -name prime256v1 -genkey -noout -out "$new/server.key"
-ssl req -new -sha256 -config "$new/server.cnf" -key "$new/server.key" -out "$new/server.csr"
-ssl x509 -req -sha256 -days 90 -in "$new/server.csr" -CA "$new/ca.pem" -CAkey "$new/ca.key" \
-    -CAserial "$new/ca.srl" -CAcreateserial \
-    -extfile "$new/server.cnf" -extensions use -out "$new/server.pem"
 ssl rand -hex 16 >"$new/passphrase"
-ssl pkcs12 -export -name "Signet test server" -inkey "$new/server.key" -in "$new/server.pem" \
-    -passout "file:$new/passphrase" -out "$new/server.p12"
+for name in server next other; do
+    ssl ecparam -name prime256v1 -genkey -noout -out "$new/$name.key"
+    ssl req -new -sha256 -config "$new/server.cnf" -key "$new/$name.key" -out "$new/$name.csr"
+    ssl x509 -req -sha256 -days 90 -in "$new/$name.csr" -CA "$new/ca.pem" -CAkey "$new/ca.key" \
+        -CAserial "$new/ca.srl" -CAcreateserial \
+        -extfile "$new/server.cnf" -extensions use -out "$new/$name.pem"
+    ssl pkcs12 -export -name "Signet test server" -inkey "$new/$name.key" -in "$new/$name.pem" \
+        -passout "file:$new/passphrase" -out "$new/$name.p12"
+done
+
+# A pin is the Base64 SHA-256 of the public key with its DER header.
+for name in server next; do
+    ssl pkey -in "$new/$name.key" -pubout -outform DER -out "$new/$name.der"
+    ssl dgst -sha256 -binary -out "$new/$name.hash" "$new/$name.der"
+    /usr/bin/base64 -i "$new/$name.hash"
+done >"$new/pins"
+# The app's build reads this file. There, two slashes would begin a comment, and a pin can hold them.
+{
+    echo "SIGNET_SLASH = /"
+    echo "SIGNET_PINS = $(paste -sd ' ' "$new/pins" | sed 's#/#$(SIGNET_SLASH)#g')"
+} >"$new/pins.xcconfig"
 
 mkdir -p certs
-rm -f certs/ca.pem certs/server.pem certs/server.p12 certs/passphrase
-mv "$new/ca.pem" "$new/server.pem" "$new/server.p12" "$new/passphrase" certs/
-echo "Made a test authority and a certificate for localhost in certs/. They last 90 days."
+kept=(ca.pem passphrase pins pins.xcconfig {server,next,other}.{pem,p12})
+(cd certs && rm -f "${kept[@]}")
+(cd "$new" && mv "${kept[@]}" ../../certs/)
+echo "Made a test authority and three certificates for localhost in certs/. They last 90 days."

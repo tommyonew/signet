@@ -1,0 +1,3 @@
+// The pins of the test server. `make setup` makes new keys on every Mac, so the file with the pins isn't in the repository.
+// Without it, the app starts but can't sign anybody in.
+#include? "../certs/pins.xcconfig"
