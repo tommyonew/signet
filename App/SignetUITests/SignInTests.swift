@@ -108,6 +108,23 @@ final class SignInTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["You are signed out."].waitForExistence(timeout: 10))
     }
 
+    /// The browser opens the impostor's page, because the phone trusts its certificate. The library refuses it only
+    /// afterwards, so by then it may know the password, and the app must say so.
+    func testTheAppWarnsAboutAPasswordThatWentToAnImpostor() {
+        app.terminate()
+        app.launchArguments = ["-issuer", "https://localhost:8445"]
+        app.launch()
+        openPage()
+        fill(password: "made-up-1")
+
+        let message = app.staticTexts["message"]
+        let warns = NSPredicate(format: "label CONTAINS %@ AND NOT label CONTAINS %@", "change your password", "sent it nothing")
+        expectation(for: warns, evaluatedWith: message)
+        waitForExpectations(timeout: 30)
+        XCTAssertTrue(app.buttons["Sign in"].exists)
+        XCTAssertFalse(app.staticTexts["User: ayu"].exists)
+    }
+
     func testClosingThePageSignsNobodyIn() {
         openPage()
 

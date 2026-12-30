@@ -21,6 +21,7 @@ actor RotatingServer {
     private let life: Int
     private let laterLife: Int
     private var user = "ayu"
+    private var delay = Duration.zero
     private var isHeld = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
@@ -34,6 +35,7 @@ actor RotatingServer {
 
     func becomes(_ mood: Mood) { self.mood = mood }
     func names(_ user: String) { self.user = user }
+    func takes(_ delay: Duration) { self.delay = delay }
 
     /// Keeps the answers to a refresh back until `letGo`.
     func hold() { isHeld = true }
@@ -50,7 +52,11 @@ actor RotatingServer {
             let response = try #require(HTTPURLResponse(url: address, statusCode: status, httpVersion: nil, headerFields: nil))
             return (Data(body.utf8), response)
         }
-        guard form.contains("grant_type=refresh_token") else { return try answer(200, tokens(life: life)) }
+        try await Task.sleep(for: delay)
+        guard form.contains("grant_type=refresh_token") else {
+            guard mood != .impostor else { throw URLError(.cancelled) }
+            return try answer(200, tokens(life: life))
+        }
 
         lastForm = form
         let token = form.first { $0.hasPrefix("refresh_token=") }?.dropFirst("refresh_token=".count)
@@ -223,13 +229,14 @@ struct RefreshTests {
         #expect(asked == (isRefreshed ? 1 : 0))
     }
 
-    /// The server counts from its answer, so the app must not count from the end of its own checks.
-    @Test("counts the life of an access token from before the checks", arguments: [false, true])
-    func slowCheck(isRefresh: Bool) async throws {
+    /// The app can't know when the server answered, so it counts from its own question, and not from the end of its checks.
+    @Test("counts the life of an access token from the question", arguments: [false, true], [false, true])
+    func slowAnswer(isRefresh: Bool, isServerSlow: Bool) async throws {
         let server = isRefresh ? RotatingServer(life: 0, laterLife: 31) : RotatingServer(life: 31)
-        await reader.takes(.milliseconds(1500))
+        if isServerSlow { await server.takes(.milliseconds(1500)) } else { await reader.takes(.milliseconds(1500)) }
         let session = try await signIn(client(server))
         if isRefresh { try await session.keeper.newTokens() }
+        await server.takes(.zero)
         await reader.takes(.zero)
         let token = try await session.accessToken()
         #expect(token == (isRefresh ? "access-3" : "access-2"))
@@ -278,6 +285,20 @@ struct RefreshTests {
         await server.becomes(.honest)
         let tokens = try await session.keeper.newTokens()
         #expect(tokens.access == "access-2")
+    }
+
+    /// The browser has shown the page of some server by then, and it doesn't know the pins. So the user has to hear more than
+    /// that the library sent nothing.
+    @Test("doesn’t begin with a server that the app doesn’t know, and says that the page may have been a wrong one too")
+    func wrongServerAtSignIn() async throws {
+        let server = RotatingServer()
+        await server.becomes(.impostor)
+        await #expect(throws: SignInError.untrustedServerAtSignIn) { _ = try await signIn(client(server)) }
+        await server.becomes(.honest)
+        await reader.fails(with: .untrustedServer)
+        await #expect(throws: SignInError.untrustedServerAtSignIn) { _ = try await signIn(client(server)) }
+        let contents = await phone.contents
+        #expect(contents.isEmpty)
     }
 
     @Test("stays the session of the same user")
