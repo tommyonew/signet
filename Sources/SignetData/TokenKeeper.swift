@@ -27,12 +27,12 @@ package actor TokenKeeper: Hidden {
         self.request = request
         self.reader = reader
         self.vault = vault
-        tooOld = .now + tokens.life - Self.margin
+        tooOld = tokens.end - Self.margin
     }
 
     /// Begins with a refresh token from the vault, and nothing else.
     package init(stored token: String, request: TokenRequest, reader: any IDTokenReader, vault: Vault) {
-        tokens = Tokens(access: "", refresh: token, id: "", life: .zero)
+        tokens = Tokens(access: "", refresh: token, id: "", end: .now)
         isStored = true
         self.request = request
         self.reader = reader
@@ -63,6 +63,7 @@ package actor TokenKeeper: Hidden {
         end = end ?? .sessionEnded
         refresh?.cancel()
         _ = await refresh?.value
+        tokens = .none
     }
 
     private func fetch() async -> Result<Tokens, SignInError> {
@@ -76,10 +77,10 @@ package actor TokenKeeper: Hidden {
             if isStored { isStored = try await vault.renew(new.refresh) }
             let name = try await reader.user(in: new.id, nonce: nil)
             // OpenID Connect Core 1.0, section 12.2: it must still be the same user.
-            guard user == nil || user == name else { throw .untrustedIDToken }
+            guard user?.isExactly(name) != false else { throw .untrustedIDToken }
             if let end { throw end }
             user = name
-            tooOld = .now + new.life - Self.margin
+            tooOld = new.end - Self.margin
             return .success(new)
         } catch {
             await close(because: error)
@@ -92,6 +93,7 @@ package actor TokenKeeper: Hidden {
     private func close(because error: SignInError) async {
         guard end == nil, [.sessionEnded, .untrustedIDToken, .nothingStored].contains(error) else { return }
         end = error
+        tokens = .none
         if isStored { try? await vault.forget() }
     }
 }

@@ -120,7 +120,10 @@ enum NewFaceOnPhone {
         say("D5  After the new face, with the library's lock: \(refusal.map { "refused (\($0))" } ?? "NOT REFUSED")")
         let control = await open(weakened, reason: "After the new face, with the weakened lock")
         say("        control, with a lock that takes every enrolled face: \(control.map { "REFUSED (\($0)), so this drill proves nothing yet" } ?? "it opens")")
-        guard refusal == .nothingStored, control == nil else { return false }
+        guard refusal == .nothingStored, control == nil else {
+            say("        The drill deleted nothing, so you can try this half again.")
+            return false
+        }
         let isKept = (try? await real.keep(text)) == true, problem = await open(real, reason: "A new sign-in, with the library's lock")
         say("D5  A new sign-in is \(isKept ? "stored" : "NOT STORED"), and \(problem.map { "it stays closed (\($0))" } ?? "it opens")")
         for vault in [real, weakened] { try? await vault.forget() }

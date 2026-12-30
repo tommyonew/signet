@@ -21,7 +21,7 @@ extension Data {
 extension String {
     /// Whether both texts hold the same characters. `==` also accepts another spelling of the same letter, such as an
     /// `é` made of two characters, and the standards don't.
-    func isExactly(_ other: String) -> Bool { utf8.elementsEqual(other.utf8) }
+    package func isExactly(_ other: String) -> Bool { utf8.elementsEqual(other.utf8) }
 }
 
 enum Random {

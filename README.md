@@ -55,9 +55,10 @@ try await client.signOut()
 - **Codes and tokens** go to the server over `https` only, and never follow it to another address. A session, a token or an error never shows them when it is printed.
 - **Only the refresh token is stored,** in the Keychain. A sign-in stores it only after the ID token was checked. It opens only for a face or finger that was enrolled when the user signed in. It needs a passcode, and it never moves to another phone. If the phone can’t lock it like that, nothing is stored: the user is signed in, and `session.isKept` is false.
 - **Use one client for each server,** and keep it for as long as the app runs. It has one session at a time. Sign-ins, sign-outs and unlocks take turns, and a new sign-in or a sign-out ends the session before it.
-- **The access token stays in memory.** `accessToken()` gives the one that the app has, and fetches a new one when less than 30 seconds of its life are left. Ten calls at once send one request.
-- **Each refresh token works once.** A refresh, and so also `unlock`, gives new tokens, and the new refresh token takes the place of the stored one at once, because the old one is spent. If the stored one is gone, because a face or finger was added or the user has signed out, nothing is stored and the session ends.
+- **The access token stays in memory.** `accessToken()` gives the one that the app has, and fetches a new one when less than 30 seconds of its life are left, counted from the moment the app asked for it. Ten calls at once send one request.
+- **Each refresh token works once.** A refresh gives new tokens, and so does `unlock` unless the session is still running. The new refresh token takes the place of the stored one at once, because the old one is spent. If the stored one is gone, because a face or finger was added or the user has signed out, nothing is stored and the session ends. If the phone can’t store the new one, the session goes on, but the next start of the app needs a new sign-in.
 - **A session ends for good** when the server refuses its refresh token, or when a new ID token is wrong or names another user. The stored sign-in is deleted, and the user signs in again. If the server can’t be reached, the session goes on, and the next call tries again. But if only the server’s answer got lost, the app is left with a spent token, and the next refresh ends the session.
+- **A sign-out works on the phone only.** It deletes the stored sign-in and drops the tokens. The server isn’t told, so a stolen copy of the newest refresh token would still work there.
 - **For Face ID,** your app’s `Info.plist` must say why it asks, under `NSFaceIDUsageDescription`.
 
 ## The attacks
@@ -105,7 +106,7 @@ It is a small Swift program for tests and the demo. It must never face the inter
 - **Users:** they are made up: `ayu` with the password `made-up-1`, and `bima` with `made-up-2`.
 - **Apps:** it knows the demo app and one made-up neighbour. D2 needs a real token that is meant for somebody else.
 - **Codes:** a sign-in gives a code that works once, within 60 seconds, and only for the app that asked for it, with the right PKCE verifier. The app swaps it for an ID token signed with ES256, an access token and a refresh token.
-- **Refresh tokens:** each one works once, only for the app that signed in, and gives new tokens. If a spent one comes back, two people hold it, so the server ends the whole session. The flag `--accept-spent-tokens` switches that off, for the control of D4 only.
+- **Refresh tokens:** each one works once, only for the app that signed in, and gives new tokens. If a spent one comes back, two people hold it, so the server ends the whole session. The flag `--accept-spent-tokens` switches that off, for the control of D4 only. A refresh token that is never used again stays good until the server stops.
 - **Access tokens:** the server gives them for 300 seconds, but nothing asks for one yet.
 - **Reach:** it listens on `127.0.0.1` only. The flag `--lan` opens it to the local network.
 - **Keys:** `make setup` makes a test authority and a certificate for `localhost` on your Mac. They last 90 days, stay in `certs` and are never committed. The authority’s own key is thrown away at once. The server keeps its TLS key in memory, not in your login Keychain, and it makes a new signing key each time it starts.

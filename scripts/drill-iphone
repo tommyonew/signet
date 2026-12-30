@@ -44,9 +44,7 @@ ran=0
 scripts/limit "${DRILL_LIMIT:-90}" xcrun devicectl device process launch --console --terminate-existing \
     --device "$id" "$app" -- "$half" >build/iphone.log 2>&1 || ran=$?
 grep -E '^(D[0-9]+  |    )' build/iphone.log || true
-again=""
-[ "$half" = --save-for-faces ] || again=". Both items are still there, so you can try this half again"
-grep -q '^RESULT passed' build/iphone.log || fail "this half did not pass (devicectl ended with $ran)$again" build/iphone.log
+grep -q '^RESULT passed' build/iphone.log || fail "this half did not pass (devicectl ended with $ran)" build/iphone.log
 if [ "$half" = --save-for-faces ]; then
     echo "Now add a face: Settings, Face ID & Passcode, Set Up an Alternate Appearance. Then run: scripts/drill-iphone open"
 else

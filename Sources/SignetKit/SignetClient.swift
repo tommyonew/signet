@@ -11,8 +11,8 @@ public typealias SignInError = SignetDomain.SignInError
 public struct Session: Sendable, Hidden {
     /// The server's name for the user, from the checked ID token.
     public let user: String
-    /// Whether the phone keeps the sign-in for the next start of the app. It can't do that without a passcode, or
-    /// without Face ID or Touch ID.
+    /// Whether the phone kept the sign-in when this session began. It can't do that without a passcode, or without
+    /// Face ID or Touch ID. `SignetClient.hasStoredSignIn` says how it is now.
     public let isKept: Bool
     package let keeper: TokenKeeper
 
@@ -102,6 +102,7 @@ public struct SignetClient: Sendable {
     }
 
     /// Opens the stored sign-in with a face or finger that was enrolled when the user signed in, and fetches new tokens.
+    /// If the session is still running, it goes on as it is.
     /// - Parameter reason: tells the user why the phone asks. It should be short and not name the app.
     public func unlock(reason: String) async throws(SignInError) -> Session {
         try await current.unlock(reason: reason) { [request, reader, vault] in
@@ -109,7 +110,7 @@ public struct SignetClient: Sendable {
         }
     }
 
-    /// Ends the session in the app and forgets the stored sign-in.
+    /// Ends the session in the app and forgets the stored sign-in. The server isn't told.
     public func signOut() async throws(SignInError) {
         try await current.end()
     }

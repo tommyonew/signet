@@ -3,13 +3,16 @@ package struct Tokens: Sendable, Hidden {
     package let access: String
     package let refresh: String
     package let id: String
-    /// How long the access token is good, counted from the answer.
-    package let life: Duration
+    /// When the access token stops being good. The clock goes on while the phone sleeps.
+    package let end: ContinuousClock.Instant
 
-    package init(access: String, refresh: String, id: String, life: Duration) {
+    /// Holds nothing.
+    package static let none = Tokens(access: "", refresh: "", id: "", end: .now)
+
+    package init(access: String, refresh: String, id: String, end: ContinuousClock.Instant) {
         self.access = access
         self.refresh = refresh
         self.id = id
-        self.life = life
+        self.end = end
     }
 }
