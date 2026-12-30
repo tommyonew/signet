@@ -108,6 +108,15 @@ let used = "/some/tool"|/some/tool
 let used = "in /some/tool/hook"|/some/tool
 END
 
+# Only the drills may do more, and no folder with a similar name.
+tree
+mkdir "$place/tree/Sources/SignetDrills" "$place/tree/Sources/SignetDrillsToo"
+echo 'extension Checks {}' >"$place/tree/Sources/SignetDrills/Drill.swift"
+scramble >"$place/said" || { echo "error: a drill: scripts/scramble said: $(cat "$place/said")" >&2; exit 1; }
+passed=$((passed + 1))
+echo 'extension Checks {}' >"$place/tree/Sources/SignetDrillsToo/Hook.swift"
+refuse "a folder that is only called like the drills" "Hook.swift adds to Checks"
+
 tree
 echo /another/tool >>"$place/tree/audit/protected-words.txt"
 refuse "a word that no source holds" "not in the sources: /another/tool"
