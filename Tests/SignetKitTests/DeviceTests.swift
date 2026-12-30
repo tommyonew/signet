@@ -40,6 +40,39 @@ private actor TransferServer {
     }
 }
 
+/// A phone that can take its time to delete something.
+private actor SlowPhone: ItemStore {
+    private let phone: ModelPhone
+    private var isHeldUp = false
+    private var removal: CheckedContinuation<Void, Never>?
+    private var watcher: CheckedContinuation<Void, Never>?
+
+    init(_ phone: ModelPhone) { self.phone = phone }
+
+    func holdsUpTheNextRemoval() { isHeldUp = true }
+    func isRemoving() async { if removal == nil { await withCheckedContinuation { watcher = $0 } } }
+    func goesOn() {
+        removal?.resume()
+        removal = nil
+    }
+
+    func add(_ item: Data, as name: String, lock: ItemLock) async throws(ItemError) { try await phone.add(item, as: name, lock: lock) }
+    func replace(_ item: Data, as name: String, lock: ItemLock) async throws(ItemError) { try await phone.replace(item, as: name, lock: lock) }
+    func open(_ name: String, reason: String) async throws(ItemError) -> Data { try await phone.open(name, reason: reason) }
+    func holds(_ name: String) async -> Bool { await phone.holds(name) }
+    func remove(_ name: String) async throws(ItemError) {
+        if isHeldUp {
+            isHeldUp = false
+            await withCheckedContinuation {
+                removal = $0
+                watcher?.resume()
+                watcher = nil
+            }
+        }
+        await phone.remove(name)
+    }
+}
+
 private struct WordReader: IDTokenReader {
     func user(in token: String, nonce: String?) -> String { token }
 }
@@ -121,6 +154,44 @@ struct DeviceTests {
         await #expect(throws: SignInError.refusedByServer) { _ = try await session.send(transfer()) }
         let count = await never.asked.count
         #expect(count == 2)
+    }
+
+    @Test("fetches one new access token when ten requests are refused at once")
+    func tenAtOnce() async throws {
+        let server = TransferServer(.tooOldOnce), session = try await signIn(server), request = try transfer()
+        let statuses = try await withThrowingTaskGroup(of: Int.self) { group in
+            for _ in 1...10 { group.addTask { try await session.send(request).status } }
+            return try await group.reduce(into: []) { $0.append($1) }
+        }
+        #expect(statuses == Array(repeating: 200, count: 10))
+        // One for the sign-in and one for the new token.
+        let count = await server.paths.filter { $0 == "/token" }.count
+        #expect(count == 2)
+    }
+
+    /// The server ends a session while the user signs in again. The phone deletes the old token slowly, and must not
+    /// delete the new one with it.
+    @Test("doesn’t cost the next sign-in its place on the phone when the server ends the session")
+    func nextSignIn() async throws {
+        let slow = SlowPhone(phone), server = TransferServer(.newSignIn)
+        let client = SignetClient(
+            settings: .test, newValues: { .madeUp }, reader: WordReader(), vault: Vault(settings: .test, store: slow), device: MadeUpDevice(), send: server.send)
+        let answer = try #require(URL(string: "io.github.tommyonew.signet:/callback?code=code-1&state=state-1"))
+        let old = try await client.signIn { _, _ in answer }, request = try transfer()
+        await slow.holdsUpTheNextRemoval()
+        let ending = Task { () -> SignInError? in
+            do throws(SignInError) { _ = try await old.send(request); return nil } catch { return error }
+        }
+        await slow.isRemoving()
+        let next = Task { try await client.signIn { _, _ in answer } }
+        // Time enough for a sign-in that doesn't wait.
+        try await Task.sleep(for: .milliseconds(200))
+        await slow.goesOn()
+        #expect(await ending.value == .newSignInNeeded)
+        let session = try await next.value
+        #expect(session.isKept)
+        let count = await phone.contents.count
+        #expect(count == 1)
     }
 
     @Test("gives every other answer to the app")
