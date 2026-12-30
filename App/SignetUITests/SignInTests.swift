@@ -9,6 +9,10 @@ final class SignInTests: XCTestCase {
     override func setUp() async throws {
         continueAfterFailure = false
         app.launch()
+        // The simulator still keeps the sign-in of an earlier test, also when the app was deleted since.
+        let start = app.buttons.matching(NSPredicate(format: "label IN %@", ["Unlock", "Sign in"])).firstMatch
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        if app.buttons["Unlock"].exists { app.buttons["Sign out"].tap() }
         XCTAssertTrue(app.staticTexts["You are signed out."].waitForExistence(timeout: 10))
     }
 
@@ -78,6 +82,25 @@ final class SignInTests: XCTestCase {
         app.buttons["Sign out"].tap()
         XCTAssertTrue(app.staticTexts["You are signed out."].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["User: ayu"].exists)
+    }
+
+    /// The simulator's Keychain never asks for a face, so this shows only that the sign-in is stored and found again.
+    func testTheSignInIsStillThereAfterARestart() {
+        openPage()
+        fill(password: "made-up-1")
+        XCTAssertTrue(app.staticTexts["You are signed in."].waitForExistence(timeout: 30))
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Your sign-in is saved on this iPhone."].waitForExistence(timeout: 10))
+        app.buttons["Unlock"].tap()
+        XCTAssertTrue(app.staticTexts["Your saved sign-in is open."].waitForExistence(timeout: 10))
+
+        app.buttons["Sign out"].tap()
+        XCTAssertTrue(app.staticTexts["You are signed out."].waitForExistence(timeout: 10))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["You are signed out."].waitForExistence(timeout: 10))
     }
 
     func testClosingThePageSignsNobodyIn() {
