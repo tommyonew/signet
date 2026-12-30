@@ -11,11 +11,11 @@ import Foundation
 /// check stops the step until somebody has decided about its names and texts.
 let checks = ["Sources/SignetDomain/DeviceReport.swift", "Sources/SignetData/DeviceReadings.swift"]
 /// They play a changed phone and never ship, so they may have signs of their own.
-let drills = "Sources/SignetDrills"
+let drills = "Sources/SignetDrills/"
 /// It marks a folder as an earlier copy, which the step may change.
 let mark = ".scrambled"
 /// The part of the sources that can uncover a text.
-let covering = "Sources/SignetData"
+let covering = "Sources/SignetData/"
 let parts = ["Package.swift", "Sources", "Tests", "App", "audit"]
 
 func fail(_ reason: String) -> Never {
@@ -150,7 +150,7 @@ func scramble(into copy: URL) throws {
             return String(decoding: (Data(base64Encoded: text) ?? Data()).enumerated().map { $1 ^ key[$0 % key.count] }, as: UTF8.self)
         }
 
-        """.utf8), to: "\(covering)/\(uncover).swift")
+        """.utf8), to: "\(covering)\(uncover).swift")
 
     // A file that is gone from the sources must not stay in the copy.
     for path in parts.flatMap({ paths(of: $0, in: copy) }) where !written.contains(path) {
