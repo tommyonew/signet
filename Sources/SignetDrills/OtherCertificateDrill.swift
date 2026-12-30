@@ -13,13 +13,14 @@ extension Drill {
 
     @MainActor
     private static func swapServer(_ version: Version) async -> Outcome {
-        let https = switch version {
-        case .real: HTTPS(check: PinCheck(pins: SignInSettings.testServer.pins))
-        case .weakened: HTTPS(check: AnyTrustedKey())
+        let send = switch version {
+        // The network of a client that is made as every app makes it.
+        case .real: SignetClient(settings: .testServer).send
+        case .weakened: HTTPS(check: AnyTrustedKey()).send
         }
         let road = Road(), phone = ModelPhone()
         let client = SignetClient(settings: .testServer, vault: Vault(settings: .testServer, store: phone)) { request in
-            try await https.send(road.leads(request))
+            try await send(road.leads(request))
         }
         let session: Session
         do throws(SignInError) {

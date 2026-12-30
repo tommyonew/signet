@@ -37,7 +37,7 @@ public struct SignetClient: Sendable {
     private let newValues: @Sendable () -> SignInValues
     package let reader: any IDTokenReader
     package let vault: Vault
-    private let send: HTTPS.Send
+    package let send: HTTPS.Send
     private let current: CurrentSession
 
     /// Keeps the sign-in in the Keychain, behind Face ID or Touch ID. For Face ID, the app's `Info.plist` must say why, under
