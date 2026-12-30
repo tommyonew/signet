@@ -9,7 +9,7 @@ import Testing
 /// ID tokens are just the user's name.
 actor RotatingServer {
     /// A slow server is honest, but takes five seconds, unless the app gives the request up.
-    enum Mood { case honest, silent, broken, over, odd, slow, garbled, forbidding }
+    enum Mood { case honest, silent, broken, over, odd, slow, garbled, forbidding, impostor }
 
     /// The refresh tokens that came in, in this order.
     private(set) var asked: [String] = []
@@ -70,6 +70,7 @@ actor RotatingServer {
         case .broken: return try answer(503, "")
         case .odd: return try answer(400, #"{"error":"invalid_request"}"#)
         case .garbled: return try answer(200, "{}")
+        case .impostor: throw URLError(.cancelled)
         case .forbidding: return try answer(403, #"{"error":"invalid_grant"}"#)
         case .honest where token == good[...], .slow where token == good[...]:
             number += 1
@@ -265,7 +266,7 @@ struct RefreshTests {
 
     @Test("survives a server that can’t be reached or has a problem", arguments: [
         (.silent, .serverNotReached), (.broken, .refusedByServer), (.odd, .refusedByServer),
-        (.garbled, .unreadableAnswer), (.forbidding, .refusedByServer),
+        (.garbled, .unreadableAnswer), (.forbidding, .refusedByServer), (.impostor, .untrustedServer),
     ] as [(RotatingServer.Mood, SignInError)])
     func trouble(mood: RotatingServer.Mood, expected: SignetDomain.SignInError) async throws {
         let server = RotatingServer()
