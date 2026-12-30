@@ -1,23 +1,131 @@
 #!/usr/bin/env swift
-// Copies the app and the library to a folder. It changes nothing yet.
+// Copies the app and the library to a folder, and changes every protected word in the copy: a name gets a random one,
+// and a text is covered until the app needs it. The words are in audit/protected-words.txt.
+// A Swift app holds the names of its types even when its symbols are stripped, so this happens before the compiler
+// reads them. It hides no secret. It only makes the device checks harder to find.
 // usage: scripts/scramble <folder>
+import CryptoKit
 import Foundation
+
+/// The file with the checks. Every name that it declares and every text in it must be on the list.
+let checks = "Sources/SignetData/DeviceReadings.swift"
+/// The part of the sources that can uncover a text.
+let covering = "Sources/SignetData"
+let parts = ["Package.swift", "Sources", "Tests", "App", "audit"]
 
 func fail(_ reason: String) -> Never {
     FileHandle.standardError.write(Data("scramble failed: \(reason)\n".utf8))
     exit(1)
 }
 
-guard CommandLine.arguments.count == 2 else { fail("usage: scripts/scramble <folder>") }
-let files = FileManager.default, copy = URL(filePath: CommandLine.arguments[1])
-do {
-    try files.createDirectory(at: copy, withIntermediateDirectories: true)
-    for part in ["Package.swift", "Sources", "Tests", "App", "audit"] {
-        try? files.removeItem(at: copy.appending(path: part))
-        try files.copyItem(at: URL(filePath: part), to: copy.appending(path: part))
+/// Random names and a random key. They stay the same for one checkout, so that a second build is a short one.
+struct Randomness {
+    private let seed: SymmetricKey
+
+    init(keptIn file: URL) throws {
+        if let kept = try? Data(contentsOf: file), kept.count == 32 {
+            seed = SymmetricKey(data: kept)
+        } else {
+            seed = SymmetricKey(size: .bits256)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try seed.withUnsafeBytes { Data($0) }.write(to: file)
+        }
     }
-    try? files.removeItem(at: copy.appending(path: "certs"))
-    try files.createSymbolicLink(at: copy.appending(path: "certs"), withDestinationURL: URL(filePath: "certs").absoluteURL)
+
+    func bytes(for purpose: String) -> [UInt8] { Array(HMAC<SHA256>.authenticationCode(for: Data(purpose.utf8), using: seed)) }
+    func name(for word: String) -> String { "x" + bytes(for: "the name \(word)").prefix(8).map { String(format: "%02x", $0) }.joined() }
+}
+
+/// The paths of all files in a part of a folder, seen from that folder.
+func paths(of part: String, in folder: URL) -> [String] {
+    var isFolder: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: folder.appending(path: part).path, isDirectory: &isFolder) else { return [] }
+    guard isFolder.boolValue else { return [part] }
+    let inside = FileManager.default.enumerator(atPath: folder.appending(path: part).path)?.compactMap { $0 as? String } ?? []
+    return inside.flatMap { path -> [String] in
+        var isFolder: ObjCBool = false
+        let exists = FileManager.default.fileExists(atPath: folder.appending(path: "\(part)/\(path)").path, isDirectory: &isFolder)
+        return exists && !isFolder.boolValue ? ["\(part)/\(path)"] : []
+    }
+}
+
+func scramble(into copy: URL) throws {
+    let here = URL(filePath: FileManager.default.currentDirectoryPath)
+    let words = try String(contentsOf: here.appending(path: "audit/protected-words.txt"), encoding: .utf8)
+        .split(separator: "\n").map(String.init).filter { !$0.hasPrefix("#") }
+    let random = try Randomness(keptIn: here.appending(path: "build/scramble.seed"))
+    let key = random.bytes(for: "the key"), uncover = random.name(for: "to uncover")
+
+    func texts(in path: String) throws -> [String] {
+        try String(contentsOf: here.appending(path: path), encoding: .utf8).matches(of: #/"([^"\n]*)"/#).map { String($0.output.1) }
+    }
+    let declared = try String(contentsOf: here.appending(path: checks), encoding: .utf8)
+        .matches(of: #/(?m)^(?: {4})?(?:(?:public|package|private|static|final) )*(?:struct|enum|class|actor|protocol|func|var|let) (\w+)/#)
+        .map { String($0.output.1) }
+    let open = try (declared + texts(in: checks)).filter { !words.contains($0) }
+    guard !declared.isEmpty, open.isEmpty else { fail("\(checks) holds words that aren't on the list: \(open.joined(separator: ", "))") }
+    // A word that stands alone between quotation marks is a text of the checks. Every other one is a name.
+    let texts = try Set(paths(of: covering, in: here).filter { $0.hasSuffix(".swift") }.flatMap(texts))
+
+    var unused = Set(words), written = Set<String>()
+    func write(_ data: Data, to path: String) throws {
+        written.insert(path)
+        let file = copy.appending(path: path)
+        // A file that stays the same keeps its date, so that the compiler can skip it.
+        guard (try? Data(contentsOf: file)) != data else { return }
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: file)
+    }
+
+    for path in parts.flatMap({ paths(of: $0, in: here) }) {
+        let original = try Data(contentsOf: here.appending(path: path))
+        guard path.hasSuffix(".swift"), var text = String(data: original, encoding: .utf8) else {
+            try write(original, to: path)
+            continue
+        }
+        var path = path
+        for word in words {
+            if texts.contains(word) {
+                guard path.hasPrefix(covering), text.contains("\"\(word)\"") else { continue }
+                let covered = Data(word.utf8.enumerated().map { $1 ^ key[$0 % key.count] }).base64EncodedString()
+                text = text.replacingOccurrences(of: "\"\(word)\"", with: "\(uncover)(\"\(covered)\")")
+                unused.remove(word)
+                continue
+            }
+            let name = random.name(for: word)
+            let changed = text.replacingOccurrences(of: "\\b\(NSRegularExpression.escapedPattern(for: word))\\b", with: name, options: .regularExpression)
+            if changed != text, path.hasPrefix("Sources/") { unused.remove(word) }
+            text = changed
+            path = path.replacingOccurrences(of: "/\(word).swift", with: "/\(name).swift")
+        }
+        try write(Data(text.utf8), to: path)
+    }
+    guard unused.isEmpty else { fail("these words are on the list, but not in the sources: \(unused.sorted().joined(separator: ", "))") }
+
+    try write(Data("""
+        import Foundation
+
+        @inline(never) func \(uncover)(_ text: String) -> String {
+            let key: [UInt8] = \(key)
+            return String(decoding: (Data(base64Encoded: text) ?? Data()).enumerated().map { $1 ^ key[$0 % key.count] }, as: UTF8.self)
+        }
+
+        """.utf8), to: "\(covering)/\(uncover).swift")
+
+    // A file that is gone from the sources must not stay in the copy.
+    for path in parts.flatMap({ paths(of: $0, in: copy) }) where !written.contains(path) {
+        try FileManager.default.removeItem(at: copy.appending(path: path))
+    }
+    // The app's build reads the pins there, and the tests the certificates.
+    if !FileManager.default.fileExists(atPath: copy.appending(path: "certs").path) {
+        try? FileManager.default.removeItem(at: copy.appending(path: "certs"))
+        try FileManager.default.createSymbolicLink(at: copy.appending(path: "certs"), withDestinationURL: here.appending(path: "certs"))
+    }
+}
+
+guard CommandLine.arguments.count == 2 else { fail("usage: scripts/scramble <folder>") }
+do {
+    try scramble(into: URL(filePath: CommandLine.arguments[1]))
 } catch {
     fail("\(error)")
 }

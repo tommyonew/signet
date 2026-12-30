@@ -6,17 +6,21 @@ import SignetDomain
 /// The phone that the app runs on. An app on the simulator is a process of the Mac and sees the Mac's files, so real
 /// readings would always look like a jailbreak there. Three of the four are made up on it, and always clean.
 package struct DeviceReadings: DeviceSigns {
-    private static let toolFiles = [
+    package static let toolFiles = [
         "/Applications/Cydia.app", "/Applications/Sileo.app", "/Applications/Zebra.app", "/var/jb",
         "/Library/MobileSubstrate/MobileSubstrate.dylib", "/usr/lib/libhooker.dylib", "/usr/lib/libellekit.dylib",
         "/usr/sbin/frida-server", "/private/var/lib/apt", "/private/var/lib/cydia", "/etc/apt", "/usr/sbin/sshd", "/bin/bash",
     ]
     /// Parts of the names of injected libraries, in lower case. They are long enough to leave `BlackFriday.framework` alone,
     /// because an app's own libraries are looked at too.
-    private static let toolLibraries = [
+    package static let toolLibraries = [
         "mobilesubstrate", "cydiasubstrate", "libsubstrate", "substrateloader", "substrateinserter", "libsubstitute",
         "substitute-", "ellekit", "libhooker", "tweakinject", "fridagadget", "frida-", "libfrida", "cynject", "sslkillswitch", "/var/jb/",
     ]
+
+    /// It belongs to the user that every app runs as, so only the sandbox forbids a write there. The top folder is on a
+    /// volume that nobody can write to, and a write there would fail on a jailbroken phone too.
+    package static let forbiddenFolder = "/private/var/mobile"
 
     package init() {}
 
@@ -26,9 +30,7 @@ package struct DeviceReadings: DeviceSigns {
     }
 
     package var leavesItsSandbox: Bool {
-        // This folder belongs to the user that every app runs as, so only the sandbox forbids the write. The top folder is on
-        // a volume that nobody can write to, and a write there would fail on a jailbroken phone too.
-        let place = URL(filePath: "/private/var/mobile/\(UUID().uuidString)")
+        let place = URL(filePath: Self.forbiddenFolder).appending(path: UUID().uuidString)
         guard (try? Data().write(to: place, options: .withoutOverwriting)) != nil else { return false }
         try? FileManager.default.removeItem(at: place)
         return true

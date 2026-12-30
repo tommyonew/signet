@@ -53,6 +53,9 @@ found() {
     done <"$1"
 }
 
+# How many symbols of its own a program names. Two that the linker always leaves don't count.
+symbols() { xcrun nm -U "$1" 2>/dev/null | grep -vcE ' (__mh_execute_header|radr://[0-9]+)$' || true; }
+
 # On one line, for a message.
 line() { paste -sd ',' - | sed 's/,/, /g'; }
 
@@ -81,6 +84,9 @@ echo "D8  Searches the app file for the names of the checks"
 left="$(cat "$place/app" "$place/symbols" >"$place/both" && found "$place/words" "$place/both")"
 [ -z "$left" ] || { echo "    the names of the checks: NOT REFUSED"; fail "$(wc -l <<<"$left" | tr -d ' ') of $number protected words are in the app: $(line <<<"$left")"; }
 echo "    the names of the checks: refused, none of the $number protected words is in the app"
+# Swift's names of functions are gone with the symbols, but only if the build really strips them.
+[ "$(symbols "$copy/$products/Signet.app/Signet")" -eq 0 ] || fail "the app still holds the names of its symbols"
+[ "$(symbols "$products/Signet.app/Signet")" -gt 0 ] || fail "the build for the control holds no symbols either"
 missed="$(found "$place/words" "$place/plain" | grep -vxFf - "$place/words" || true)"
 [ -z "$missed" ] || fail "without the scrambling, the search must find every word, or it proves nothing. It misses $(line <<<"$missed")"
 echo "        control, without the scrambling and the stripping: the attack succeeds"
