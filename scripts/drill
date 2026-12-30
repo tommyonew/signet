@@ -11,7 +11,8 @@ wanted="D2 unsigned
 D2 signed by another key
 D2 meant for another app
 D3 an old code
-D3 an old ID token"
+D3 an old ID token
+D5 a new face"
 # How the lines of the report start.
 report='^(D[0-9]+  |    )'
 simulator="${SIMULATOR:-iPhone 17}"

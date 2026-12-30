@@ -15,12 +15,13 @@ extension Drill {
 
     /// The real library makes new values for every sign-in. The weakened one always uses the same.
     private static func client(_ version: Version, send: @escaping HTTPS.Send) -> SignetClient {
+        let vault = Vault(settings: .testServer, store: ModelPhone())
         switch version {
         case .real:
-            return SignetClient(settings: .testServer, send: send)
+            return SignetClient(settings: .testServer, vault: vault, send: send)
         case .weakened:
             let always = SignInValues()
-            return SignetClient(settings: .testServer, newValues: { always }, send: send)
+            return SignetClient(settings: .testServer, newValues: { always }, vault: vault, send: send)
         }
     }
 

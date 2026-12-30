@@ -79,28 +79,31 @@ private struct ForgedToken: Sendable {
     }
 
     /// Signs Ayu in twice through the attacker: once with the honest token, which must work, and once with the forged
-    /// one. So nothing but the forgery can be the reason for a refusal.
+    /// one. So nothing but the forgery can be the reason for a refusal. A refused token must also leave nothing on the phone.
     @MainActor
     static func make(_ version: Drill.Version, forge: @escaping Forge) async -> Drill.Outcome {
+        let honestPhone = ModelPhone(), phone = ModelPhone()
         do throws(SignInError) {
-            guard try await user(version, forge: { honest, _ in honest }) == Visitor.ayu.name else {
+            guard try await user(version, phone: honestPhone, forge: { honest, _ in honest }) == Visitor.ayu.name else {
                 return .unclear("the honest token names somebody else")
             }
         } catch {
             return .unclear("the honest token was refused too: \(error)")
         }
+        guard await honestPhone.contents.count == 1 else { return .unclear("the honest sign-in was not kept") }
         do throws(SignInError) {
-            let user = try await user(version, forge: forge)
+            let user = try await user(version, phone: phone, forge: forge)
+            guard await phone.contents.count == 1 else { return .unclear("the forged sign-in was not kept") }
             return user == Visitor.bima.name ? .succeeded : .unclear("the forged token was not used")
         } catch .untrustedIDToken {
-            return .refused
+            return await phone.contents.isEmpty ? .refused : .unclear("refused, but something was stored")
         } catch {
             return .unclear("stopped by something else: \(error)")
         }
     }
 
     @MainActor
-    private static func user(_ version: Drill.Version, forge: @escaping Forge) async throws(SignInError) -> String {
+    private static func user(_ version: Drill.Version, phone: ModelPhone, forge: @escaping Forge) async throws(SignInError) -> String {
         // The attacker has read the nonce in the address of the page.
         let values = SignInValues()
         let send = TokenAnswer.changed { answer in
@@ -109,9 +112,10 @@ private struct ForgedToken: Sendable {
             let forged = try await forge(honest, values.nonce)
             return try TokenAnswer.edit(answer) { $0["id_token"] = forged.text }
         }
+        let vault = Vault(settings: .testServer, store: phone)
         let client = switch version {
-        case .real: SignetClient(settings: .testServer, newValues: { values }, send: send)
-        case .weakened: SignetClient(settings: .testServer, newValues: { values }, reader: TrustingReader(), send: send)
+        case .real: SignetClient(settings: .testServer, newValues: { values }, vault: vault, send: send)
+        case .weakened: SignetClient(settings: .testServer, newValues: { values }, reader: TrustingReader(), vault: vault, send: send)
         }
         return try await client.signIn { page, _ in try await Visitor.ayu.signIn(on: page) }.user
     }
