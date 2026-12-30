@@ -1,0 +1,52 @@
+#!/bin/bash
+# Makes attack D5 on a real iPhone, in two halves. Between them, a person adds a
+# face in the iPhone's settings. Other apps may then ask for a new sign-in.
+# usage: TEAM=<your team id> scripts/drill-iphone save | open
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+app=io.github.tommyonew.signet.drill
+case "${1:-}" in
+save) half=--save-for-faces ;;
+open) half=--open-after-new-face ;;
+*) echo "usage: TEAM=<your team id> scripts/drill-iphone save | open" >&2; exit 2 ;;
+esac
+
+fail() {
+    grep -hE 'error:|ERROR:|\*\* .* FAILED|^limit:' "$2" | sort -u | head -20 >&2 || tail -20 "$2" >&2
+    echo "The drill on the iPhone failed: $1. Full log: $2" >&2
+    exit 1
+}
+
+mkdir -p build
+rm -f build/devices.json
+scripts/limit 60 xcrun devicectl list devices --json-output build/devices.json >build/iphone.log 2>&1 ||
+    fail "the devices can't be listed" build/iphone.log
+phone="$(jq -r '[.result.devices[]
+    | select(.hardwareProperties.reality == "physical" and .hardwareProperties.deviceType == "iPhone" and .deviceProperties.bootState == "booted")]
+    | if length == 1 then .[0] | "\(.hardwareProperties.udid) \(.hardwareProperties.marketingName), iOS \(.deviceProperties.osVersionNumber)" else empty end' build/devices.json)"
+[ -n "$phone" ] || { echo "Connect exactly one iPhone by cable, unlock it and turn on its developer mode." >&2; exit 1; }
+id="${phone%% *}"
+
+if [ "$half" = --save-for-faces ]; then
+    [ -n "${TEAM:-}" ] || { echo "Set TEAM to the id of your developer team." >&2; exit 2; }
+    scripts/limit "${BUILD_LIMIT:-600}" xcodebuild build \
+        -project App/Signet.xcodeproj -scheme SignetDrill -configuration Release \
+        -destination "platform=iOS,id=$id" -derivedDataPath build/DerivedData \
+        -allowProvisioningUpdates DEVELOPMENT_TEAM="$TEAM" >build/iphone-build.log 2>&1 ||
+        fail "the build stopped" build/iphone-build.log
+    scripts/limit 180 xcrun devicectl device install app --device "$id" \
+        build/DerivedData/Build/Products/Release-iphoneos/SignetDrill.app >build/iphone.log 2>&1 ||
+        fail "the drill build could not be installed" build/iphone.log
+fi
+echo "Look at the iPhone now. It asks for your face."
+ran=0
+scripts/limit "${DRILL_LIMIT:-180}" xcrun devicectl device process launch --console --terminate-existing \
+    --device "$id" "$app" -- "$half" >build/iphone.log 2>&1 || ran=$?
+grep -E '^(D[0-9]+  |    )' build/iphone.log || true
+grep -q '^RESULT passed' build/iphone.log || fail "this half did not pass (devicectl ended with $ran)" build/iphone.log
+if [ "$half" = --save-for-faces ]; then
+    echo "Now add a face: Settings, Face ID & Passcode, Set Up an Alternate Appearance. Then run: scripts/drill-iphone open"
+else
+    echo "D5 passed on a real iPhone: ${phone#* }"
+fi
