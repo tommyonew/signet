@@ -32,4 +32,19 @@ check "the id of the iPhone" 'DEBUGGER WANTED 43.\r\n' 'device select made-up-id
 check "a log without a request" 'DEBUGGER WANTED\nDEBUGGER WANTED 4x.\nNO DEBUGGER WANTED 44.\n' ''
 # The number may be longer, and another process would get the debugger.
 check "a log that isn't written to its end" 'DEBUGGER WANTED 4' ''
+# scripts/scramble must stop when the list and the sources don't fit. Otherwise a new check could stay readable.
+# usage: refuse <what is checked> <list of words> <what the message must say>
+refuse() {
+    local said
+    mkdir -p "$place/tree/audit" "$place/tree/Sources/SignetData"
+    printf 'struct Checks {\n    static let tools = ["/some/tool"]\n}\n' >"$place/tree/Sources/SignetData/DeviceReadings.swift"
+    printf "$2" >"$place/tree/audit/protected-words.txt"
+    if said="$(cd "$place/tree" && ../../../scripts/limit 60 ../../../scripts/scramble copy 2>&1)"; then said="nothing, and it went on"; fi
+    [[ "$said" == *"$3"* ]] || { echo "error: $1: scripts/scramble said: $said" >&2; exit 1; }
+    passed=$((passed + 1))
+}
+
+refuse "a check that isn't on the list" 'Checks\n/some/tool\n' "aren't on the list: tools"
+refuse "a path that isn't on the list" 'Checks\ntools\n' "aren't on the list: /some/tool"
+refuse "a word that no source holds" 'Checks\ntools\n/some/tool\n/another/tool\n' "not in the sources: /another/tool"
 echo "$passed script checks passed on this Mac"
