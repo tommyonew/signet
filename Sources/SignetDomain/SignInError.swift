@@ -1,4 +1,4 @@
-/// Why a sign-in ended without a session. No case carries text from outside, so none can carry a code or a token.
+/// Why there is no session, or why one didn't end. No case carries text from outside, so none can carry a code or a token.
 public enum SignInError: Error, Equatable, Sendable, CaseIterable {
     /// The user closed the sign-in page.
     case cancelled
@@ -14,4 +14,11 @@ public enum SignInError: Error, Equatable, Sendable, CaseIterable {
     case serverNotReached
     /// The settings hold no `https` address or no usable callback address.
     case unusableSettings
+    /// No sign-in is stored that this phone can open: there never was one, or a face or finger was added or removed
+    /// since. The user has to sign in again.
+    case nothingStored
+    /// The stored sign-in stays locked, because the face didn't match or the user closed the question. It is still there.
+    case notUnlocked
+    /// The phone didn't delete the stored sign-in.
+    case notForgotten
 }
