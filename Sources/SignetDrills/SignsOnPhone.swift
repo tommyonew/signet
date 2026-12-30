@@ -6,7 +6,7 @@ import SignetDomain
 /// what the library would report: nothing at first, and then the debugger that a person attaches.
 enum SignsOnPhone {
     static func watch() async -> Bool {
-        let device = ThisDevice(), first = DeviceReport(device).text
+        let device = DeviceReadings(), first = DeviceReport(device).text
         say("D7  Without a debugger, the library reports: \(first)")
         guard first == "files=no; sandbox=no; libraries=no; debugger=no" else {
             say("        On an iPhone that nobody changed, there should be no sign.")

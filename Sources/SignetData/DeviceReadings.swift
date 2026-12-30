@@ -5,7 +5,7 @@ import SignetDomain
 
 /// The phone that the app runs on. An app on the simulator is a process of the Mac and sees the Mac's files, so real
 /// readings would always look like a jailbreak there. Three of the four are made up on it, and always clean.
-package struct ThisDevice: DeviceSigns {
+package struct DeviceReadings: DeviceSigns {
     private static let toolFiles = [
         "/Applications/Cydia.app", "/Applications/Sileo.app", "/Applications/Zebra.app", "/var/jb",
         "/Library/MobileSubstrate/MobileSubstrate.dylib", "/usr/lib/libhooker.dylib", "/usr/lib/libellekit.dylib",

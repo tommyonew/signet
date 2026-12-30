@@ -328,11 +328,11 @@ struct DeviceSignTests {
         ("/Bundle/1/Shop.app/Frameworks/SubstrateKit.framework/SubstrateKit", false), ("/Bundle/1/Substitutes.app/Substitutes", false),
     ])
     func libraries(path: String, isForeign: Bool) {
-        #expect(ThisDevice.isInjected(path) == isForeign)
+        #expect(DeviceReadings.isInjected(path) == isForeign)
     }
 
     @Test("are the real ones in every app")
     func asAnAppGetsIt() {
-        #expect(SignetClient(settings: .test).device is ThisDevice)
+        #expect(SignetClient(settings: .test).device is DeviceReadings)
     }
 }
