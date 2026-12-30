@@ -84,6 +84,18 @@ final class SignInTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["User: ayu"].exists)
     }
 
+    /// The phone's report is clean here: on the simulator it is made up, and a debug build doesn't look for a debugger.
+    func testTheServerDoesTheSensitiveActionForThisPhone() {
+        openPage()
+        fill(password: "made-up-1")
+        XCTAssertTrue(app.staticTexts["User: ayu"].waitForExistence(timeout: 30))
+
+        app.buttons["Transfer"].tap()
+
+        XCTAssertTrue(app.staticTexts["The server did it. No money moved, because this is a test."].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["User: ayu"].exists)
+    }
+
     /// The simulator's Keychain never asks for a face, so this shows only that the sign-in is stored and found again. The
     /// second restart opens the token that the first one stored: the older one is spent, and the server would refuse it.
     func testTheSignInIsStillThereAfterARestart() {

@@ -14,7 +14,10 @@ D2 meant for another app
 D3 an old code
 D3 an old ID token
 D4 a spent refresh token
-D5 a new face"
+D5 a new face
+D6 signs of a jailbreak
+D6 no report
+D7 a debugger"
 # How the lines of the report start.
 report='^(D[0-9]+  |    )'
 simulator="${SIMULATOR:-iPhone 17}"
