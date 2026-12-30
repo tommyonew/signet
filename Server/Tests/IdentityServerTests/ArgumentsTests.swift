@@ -11,6 +11,14 @@ struct ArgumentsTests {
         #expect(open.reach == .localNetwork && open.port == 9000 && open.folder == "/tmp/x")
     }
 
+    @Test("keep the defences on unless a drill needs one off")
+    func defences() throws {
+        let plain = try #require(Arguments([]))
+        #expect(plain.noticesReuse)
+        let weakened = try #require(Arguments(["--accept-spent-tokens"]))
+        #expect(!weakened.noticesReuse)
+    }
+
     @Test("are refused when they make no sense", arguments: [
         ["--open"], ["--port"], ["--port", "none"], ["--port", "70000"], ["--port", "0"], ["--certs"], ["extra"],
     ])

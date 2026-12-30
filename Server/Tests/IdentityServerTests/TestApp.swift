@@ -31,9 +31,9 @@ struct TestApp {
     let clock = TestClock()
     let server: IdentityServer
 
-    init() {
+    init(settings: Settings = Settings()) {
         let clock = clock
-        server = IdentityServer(now: { clock.now })
+        server = IdentityServer(settings: settings, now: { clock.now })
     }
 
     static let question = [

@@ -106,6 +106,16 @@ struct IDTokenTests {
         #expect(user == nil)
     }
 
+    @Test("of a refresh has no nonce, and can’t be one of a sign-in")
+    func refreshed() throws {
+        let rules = IDTokenRules(issuer: "https://localhost:8443", clientID: "signet-demo"), keys = try signer.keys()
+        let now = Date(timeIntervalSince1970: TimeInterval(Signer.time))
+        let user = try rules.user(in: signer.token(claims: ["nonce": nil]), nonce: nil, keys: keys, now: now)
+        #expect(user == "ayu")
+        let ofASignIn = try signer.token()
+        #expect(throws: SignInError.untrustedIDToken) { _ = try rules.user(in: ofASignIn, nonce: nil, keys: keys, now: now) }
+    }
+
     @Test("is refused if it is signed by another key")
     func otherKey() throws {
         let user = try user(in: Signer().token())
