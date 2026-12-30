@@ -35,6 +35,11 @@ private enum Certificates {
     }
 }
 
+/// Refuses everybody. A test can see when nobody holds it any more.
+private final class Nobody: ServerCheck {
+    func accepts(_ trust: SecTrust) -> Bool { false }
+}
+
 @Suite("The server’s key")
 struct PinTests {
     @Test("is refused if the app doesn’t know it, although the phone trusts its certificate")
@@ -77,6 +82,8 @@ struct PinTests {
     @Test("must be known twice before the app signs anybody in, and each pin must be one", arguments: [
         [], [first], [first, ""], [first, "a pin"], [first, Data(repeating: 2, count: 31).base64EncodedString()],
         [first, String(Data(repeating: 2, count: 32).base64EncodedString().dropLast())],
+        // The same bytes as a good one, but written with a last character that no server and no OpenSSL would write.
+        [first, String(Data(repeating: 2, count: 32).base64EncodedString().dropLast(2)) + "J="],
     ] as [Set<String>])
     func settings(pins: Set<String>) throws {
         var settings = SignInSettings.test
@@ -85,6 +92,20 @@ struct PinTests {
         // The control: two good ones.
         settings.pins = [Self.first, Data(repeating: 2, count: 32).base64EncodedString()]
         _ = try settings.address("token")
+    }
+
+    /// The system holds a network session until somebody ends it.
+    @Test("is checked by something that goes away with its client")
+    func gone() async throws {
+        weak var check: Nobody?
+        do {
+            let made = Nobody()
+            check = made
+            _ = HTTPS(check: made)
+        }
+        for _ in 0..<500 where check != nil { try await Task.sleep(for: .milliseconds(10)) }
+        let isGone = check == nil
+        #expect(isGone)
     }
 
     @Test("ends the request with a reason of its own", arguments: [
