@@ -2,7 +2,7 @@
 # Runs a command while the test server runs on port 8443 of this Mac, and stops
 # the server afterwards. The server must have been built. It also answers on port
 # 8445 with a certificate that the app doesn't know, to play an impostor. The
-# drills need a second server on port 8444 too, with one defence off.
+# drills need a second server on port 8444 too, with its own defences off.
 # usage: scripts/with-server [--for-drills] <command> [arguments]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -33,5 +33,5 @@ start() {
 }
 
 start build/live.log --port 8443 --impostor-port 8445
-[ "$drills" -eq 0 ] || start build/weakened.log --port 8444 --accept-spent-tokens
+[ "$drills" -eq 0 ] || start build/weakened.log --port 8444 --accept-spent-tokens --ignore-device-reports
 "$@"

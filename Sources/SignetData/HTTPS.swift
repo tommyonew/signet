@@ -31,7 +31,7 @@ package final class HTTPS: Sendable {
         return body
     }
 
-    static func answer(to request: URLRequest, send: Send) async throws(SignInError) -> (status: Int?, body: Data) {
+    package static func answer(to request: URLRequest, send: Send) async throws(SignInError) -> (status: Int?, body: Data) {
         do {
             let (body, response) = try await send(request)
             return ((response as? HTTPURLResponse)?.statusCode, body)

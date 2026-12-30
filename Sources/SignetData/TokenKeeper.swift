@@ -12,6 +12,8 @@ package actor TokenKeeper: Hidden {
     /// Whether the phone keeps the refresh token.
     package private(set) var isStored: Bool
     private var refresh: Task<Result<Tokens, SignInError>, Never>?
+    /// Deletes the stored sign-in after the server has ended the session.
+    private var closing: Task<Void, Never>?
     /// Why the session is over. Then no token leaves this object any more.
     private var end: SignInError?
 
@@ -49,6 +51,14 @@ package actor TokenKeeper: Hidden {
         return try await newTokens().access
     }
 
+    /// Another access token than the one that the server just refused.
+    package func accessToken(insteadOf refused: String) async throws(SignInError) -> String {
+        if let end { throw end }
+        // Another request may have fetched a new one already.
+        guard tokens.access == refused else { return try await accessToken() }
+        return try await newTokens().access
+    }
+
     /// Fetches new tokens. Whoever asks while that is going on waits for the same ones.
     @discardableResult
     package func newTokens() async throws(SignInError) -> Tokens {
@@ -63,7 +73,24 @@ package actor TokenKeeper: Hidden {
         end = end ?? .sessionEnded
         refresh?.cancel()
         _ = await refresh?.value
+        await closing?.value
         tokens = .none
+    }
+
+    /// The server wants a new sign-in, so this session is over, and the stored sign-in with it.
+    package func serverWantsNewSignIn() async {
+        // After a sign-out or another sign-in, the vault isn't this session's any more.
+        guard end == nil else { return }
+        end = .newSignInNeeded
+        refresh?.cancel()
+        // `finish` waits for this too, so it can't delete the token of the next sign-in.
+        let deletion = Task {
+            _ = await refresh?.value
+            tokens = .none
+            if isStored { try? await vault.forget() }
+        }
+        closing = deletion
+        await deletion.value
     }
 
     private func fetch() async -> Result<Tokens, SignInError> {

@@ -14,9 +14,11 @@ struct ArgumentsTests {
     @Test("keep the defences on unless a drill needs one off")
     func defences() throws {
         let plain = try #require(Arguments([]))
-        #expect(plain.noticesReuse)
+        #expect(plain.noticesReuse && plain.readsReports)
         let weakened = try #require(Arguments(["--accept-spent-tokens"]))
-        #expect(!weakened.noticesReuse)
+        #expect(!weakened.noticesReuse && weakened.readsReports)
+        let deaf = try #require(Arguments(["--ignore-device-reports"]))
+        #expect(deaf.noticesReuse && !deaf.readsReports)
     }
 
     @Test("give the server a second port with another key only if a drill asks")

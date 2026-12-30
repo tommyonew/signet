@@ -14,7 +14,10 @@ D2 meant for another app
 D3 an old code
 D3 an old ID token
 D4 a spent refresh token
-D5 a new face"
+D5 a new face
+D6 signs of a jailbreak
+D6 no report
+D7 a debugger"
 # How the lines of the report start.
 report='^(D[0-9]+  |    )'
 simulator="${SIMULATOR:-iPhone 17}"
@@ -45,6 +48,10 @@ wait "$boot" || booted=$?
 
 scripts/limit 120 xcrun simctl install "$id" build/DerivedData/Build/Products/Release-iphonesimulator/SignetDrill.app \
     >build/drill.log 2>&1 || fail "the drill build could not be installed" build/drill.log
+# D7 needs a debugger on the running app. The app says when, and the debugger ends with it.
+scripts/limit "${DRILL_LIMIT:-300}" scripts/attach-when-asked build/drill.log >build/debugger.log 2>&1 &
+debugger=$!
+trap 'kill "$debugger" 2>/dev/null || true' EXIT
 ran=0
 scripts/with-server --for-drills scripts/limit "${DRILL_LIMIT:-300}" xcrun simctl launch --console --terminate-running-process \
     "$id" "$app" --run-drills >build/drill.log 2>&1 || ran=$?
@@ -54,6 +61,7 @@ grep -E "$report" build/drill.log || true
 passed="$(sed -nE 's/^RESULT (D[0-9]+ .*): passed$/\1/p' build/drill.log)"
 if [ "$ran" -ne 0 ] || [ "$passed" != "$wanted" ]; then
     missing="$(grep -vxF -- "$passed" <<<"$wanted" | paste -sd ',' - | sed 's/,/, /g')" || true
+    [[ "$missing" != *D7* ]] || missing="$missing, and what the debugger said is in build/debugger.log"
     fail "not refused, or without a good control: ${missing:-nothing on the list in scripts/drill, so the list is wrong} (simctl ended with $ran)" build/drill.log
 fi
 echo "$(cut -d ' ' -f 1 <<<"$wanted" | sort -u | wc -l | tr -d ' ') of 8 drills are built, and all $(wc -l <<<"$wanted" | tr -d ' ') attacks were refused in the release build, on the $simulator simulator, iOS $(scripts/limit 60 xcrun simctl list devices --json |

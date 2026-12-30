@@ -5,7 +5,7 @@ import Network
 public final class HTTPSListener: Sendable {
     public enum Reach: Sendable { case thisMac, localNetwork }
 
-    private static let known: Set = ["/authorize", "/token", "/keys"]
+    private static let known: Set = ["/authorize", "/token", "/keys", "/transfer"]
 
     private let server: IdentityServer
     private let listener: NWListener

@@ -19,6 +19,12 @@ struct HTTPReaderTests {
             == .done(HTTPRequest(method: "POST", path: "/token")))
     }
 
+    @Test("reads the access token and the device report, and no other header")
+    func headers() {
+        #expect(read("POST /transfer HTTP/1.1\r\nHost: a\r\nauthorization:  Bearer t-1 \r\nSignet-Device: files=no\r\nX: y\r\nContent-Length: 0\r\n\r\n")
+            == .done(HTTPRequest(method: "POST", path: "/transfer", authorization: "Bearer t-1", device: "files=no")))
+    }
+
     @Test("waits until everything has arrived")
     func pieces() {
         let bytes = Data("POST /token HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\na=1".utf8)
@@ -52,6 +58,8 @@ struct HTTPReaderTests {
         ("POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\n\r\nab", 400),
         ("GET / HTTP/1.1\r\nHost: a\r\nX: \(String(repeating: "a", count: 16_384))\r\n\r\n", 431),
         ("GET /\(String(repeating: "a", count: 16_384))", 431),
+        ("GET / HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer a\r\nAuthorization: Bearer b\r\n\r\n", 400),
+        ("GET / HTTP/1.1\r\nHost: a\r\nSignet-Device: a\r\nsignet-device: b\r\n\r\n", 400),
         ("GET / HTTP/1.1\r\n\r\n", 400),
         ("GET / HTTP/1.1\r\nHost: a\r\nHost: a\r\n\r\n", 400),
     ])

@@ -30,6 +30,14 @@ public struct SignInSettings: Sendable, Equatable {
         return address
     }
 
+    /// Whether an address is on the server, so that the access token may go there.
+    package func isOnServer(_ address: URL) -> Bool {
+        guard let server = URLComponents(string: issuer), let parts = URLComponents(url: address, resolvingAgainstBaseURL: true),
+              parts.scheme?.lowercased() == "https", parts.user == nil, parts.password == nil,
+              let host = parts.host, !host.isEmpty else { return false }
+        return host.lowercased() == server.host?.lowercased() && parts.port ?? 443 == server.port ?? 443
+    }
+
     /// The callback address, if it has a scheme of its own and leaves room for the answer.
     var callbackParts: URLComponents? {
         guard var parts = URLComponents(string: callback), let scheme = parts.scheme?.lowercased(),
