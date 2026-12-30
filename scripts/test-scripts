@@ -1,0 +1,32 @@
+#!/bin/bash
+# Checks the part of the D7 drill that no other test reaches without an iPhone: whether scripts/attach-when-asked finds
+# the app's request in both kinds of log. The log of an iPhone ends its lines with \r\n. A stand-in plays the debugger.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+place="$(mktemp -d build/script-tests.XXXXXX)"
+trap 'rm -rf "$place"' EXIT
+printf '#!/bin/bash\necho "$@"\n' >"$place/xcrun"
+chmod +x "$place/xcrun"
+passed=0
+
+# usage: check <what is checked> <log> <what the debugger must be told, or nothing if it must not come> [id of the iPhone]
+check() {
+    local name="$1" log="$2" wanted="$3" told
+    shift 3
+    printf "$log" >"$place/log"
+    told="$(PATH="$PWD/$place:$PATH" scripts/limit 2 scripts/attach-when-asked "$place/log" "$@" 2>/dev/null)" || true
+    # An empty text is part of every other one, so it is compared as a whole.
+    if { [ -n "$wanted" ] && [[ "$told" == *"$wanted"* ]]; } || [ "$told" = "$wanted" ]; then
+        passed=$((passed + 1))
+        return
+    fi
+    echo "error: $name: the debugger was told '$told'" >&2
+    exit 1
+}
+
+check "a log of the simulator" 'one line\nDEBUGGER WANTED 41\nanother\n' '--attach-pid 41 '
+check "a log of an iPhone" 'one line\r\nDEBUGGER WANTED 42\r\nanother\r\n' 'attach --pid 42 ' made-up-id
+check "the id of the iPhone" 'DEBUGGER WANTED 43\r\n' 'device select made-up-id ' made-up-id
+check "a log without a request" 'DEBUGGER WANTED\nDEBUGGER WANTED 4x\nNO DEBUGGER WANTED 44\n' ''
+echo "$passed script checks passed on this Mac"

@@ -90,6 +90,11 @@ struct DeviceTests {
             let reason = answer.headers["WWW-Authenticate"] == #"Bearer error="invalid_token""#
             #expect(reason)
         }
+        // The right token, but not as a Bearer token.
+        for wrong in ["Basic \(tokens.access)", tokens.access, " \(tokens.access)", "Bearer\(tokens.access)", "Bearer  \(tokens.access)", "Bearer"] {
+            let answer = await app.server.respond(to: HTTPRequest(method: "POST", path: "/transfer", authorization: wrong, device: TestApp.clean))
+            #expect(answer.status == 401)
+        }
         // RFC 6750, section 3.1: without any token, the answer names no error.
         let without = await app.transfer(nil)
         #expect(without.status == 401)

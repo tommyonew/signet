@@ -7,7 +7,7 @@ import Testing
 
 /// Plays the server's sensitive action, and gives new tokens. Its access tokens carry a number.
 private actor TransferServer {
-    enum Answer { case done, tooOldOnce, tooOld, newSignIn, deviceRefused, broken }
+    enum Answer { case done, tooOldOnce, tooOld, newSignIn, deviceRefused, other(Int, String) }
 
     /// What came to the sensitive action: the two headers of the library.
     private(set) var asked: [(authorization: String?, device: String?)] = []
@@ -17,6 +17,15 @@ private actor TransferServer {
     /// So many requests are refused, and only after all of them have come. The last one of them is refused when another one
     /// has used the new token already.
     private let refused: Int
+    private var isHeldBack = false
+
+    /// The sensitive action gets no answer until `answers` is called, or for five seconds at most.
+    func holdsBack() { isHeldBack = true }
+    func answers() { isHeldBack = false }
+    func isAsked() async throws -> Bool {
+        try await wait { !asked.isEmpty }
+        return !asked.isEmpty
+    }
 
     init(_ answer: Answer, refused: Int = 0) {
         self.answer = answer
@@ -41,6 +50,7 @@ private actor TransferServer {
         }
         asked.append((request.value(forHTTPHeaderField: "Authorization"), request.value(forHTTPHeaderField: "Signet-Device")))
         let place = asked.count
+        try await wait { !isHeldBack }
         if place <= refused {
             try await wait { asked.count >= refused }
             if place == refused { try await wait { asked.contains { $0.authorization == "Bearer access-2" } } }
@@ -52,7 +62,7 @@ private actor TransferServer {
         case .tooOldOnce, .tooOld: return try reply(401, #"{"error":"invalid_token"}"#)
         case .newSignIn: return try reply(401, #"{"error":"insufficient_user_authentication"}"#)
         case .deviceRefused: return try reply(403, #"{"error":"device_refused"}"#)
-        case .broken: return try reply(503, "")
+        case .other(let status, let body): return try reply(status, body)
         }
     }
 }
@@ -98,10 +108,18 @@ private struct WordReader: IDTokenReader {
 struct DeviceTests {
     private let phone = ModelPhone()
 
+    private var answer: URL {
+        get throws { try #require(URL(string: "io.github.tommyonew.signet:/callback?code=code-1&state=state-1")) }
+    }
+
+    private func client(_ server: TransferServer, phone: any ItemStore, on device: MadeUpDevice = MadeUpDevice()) -> SignetClient {
+        SignetClient(
+            settings: .test, newValues: { .madeUp }, reader: WordReader(), vault: Vault(settings: .test, store: phone), device: device, send: server.send)
+    }
+
     private func signIn(_ server: TransferServer, on device: MadeUpDevice = MadeUpDevice()) async throws -> Session {
-        try await SignetClient(
-            settings: .test, newValues: { .madeUp }, reader: WordReader(), vault: Vault(settings: .test, store: phone), device: device, send: server.send
-        ).signIn { _, _ in try #require(URL(string: "io.github.tommyonew.signet:/callback?code=code-1&state=state-1")) }
+        let answer = try answer
+        return try await client(server, phone: phone, on: device).signIn { _, _ in answer }
     }
 
     private func transfer(to address: String = "https://localhost:8443/transfer") throws -> URLRequest {
@@ -127,6 +145,20 @@ struct DeviceTests {
         try #require(asked.count == 1)
         #expect(asked[0].authorization == "Bearer access-1")
         #expect(asked[0].device == expected)
+    }
+
+    /// Otherwise an app could send a report of its own by mistake.
+    @Test("takes the place of the app’s own token and report")
+    func ownHeaders() async throws {
+        let server = TransferServer(.done), session = try await signIn(server, on: MadeUpDevice(files: true))
+        var request = try transfer()
+        request.setValue("Bearer made-up", forHTTPHeaderField: "Authorization")
+        request.setValue("files=no; sandbox=no; libraries=no; debugger=no", forHTTPHeaderField: "signet-device")
+        _ = try await session.send(request)
+        let asked = await server.asked
+        try #require(asked.count == 1)
+        #expect(asked[0].authorization == "Bearer access-1")
+        #expect(asked[0].device == "files=yes; sandbox=no; libraries=no; debugger=no")
     }
 
     @Test("reads the phone anew each time")
@@ -192,11 +224,8 @@ struct DeviceTests {
     /// delete the new one with it.
     @Test("doesn’t cost the next sign-in its place on the phone when the server ends the session")
     func nextSignIn() async throws {
-        let slow = SlowPhone(phone), server = TransferServer(.newSignIn)
-        let client = SignetClient(
-            settings: .test, newValues: { .madeUp }, reader: WordReader(), vault: Vault(settings: .test, store: slow), device: MadeUpDevice(), send: server.send)
-        let answer = try #require(URL(string: "io.github.tommyonew.signet:/callback?code=code-1&state=state-1"))
-        let old = try await client.signIn { _, _ in answer }, request = try transfer()
+        let slow = SlowPhone(phone), client = client(TransferServer(.newSignIn), phone: slow)
+        let answer = try answer, old = try await client.signIn { _, _ in answer }, request = try transfer()
         await slow.holdsUpTheNextRemoval()
         let ending = Task { () -> SignInError? in
             do throws(SignInError) { _ = try await old.send(request); return nil } catch { return error }
@@ -213,10 +242,61 @@ struct DeviceTests {
         #expect(count == 1)
     }
 
-    @Test("gives every other answer to the app")
-    func other() async throws {
-        let answer = try await signIn(TransferServer(.broken)).send(transfer())
-        #expect(answer.status == 503)
+    /// The same, but the user opens the stored sign-in first. That begins another session, and the next sign-in has to wait
+    /// for the older one too.
+    @Test("doesn’t cost the next sign-in its place on the phone when an unlock comes in between")
+    func unlockInBetween() async throws {
+        let slow = SlowPhone(phone), server = TransferServer(.newSignIn), client = client(server, phone: slow)
+        let answer = try answer, old = try await client.signIn { _, _ in answer }, request = try transfer()
+        await slow.holdsUpTheNextRemoval()
+        let ending = Task { try? await old.send(request) }
+        try #require(await slow.isRemoving())
+        let unlock = Task { try? await client.unlock(reason: "") }
+        // Time enough for an unlock that doesn't wait, and then for a sign-in that doesn't.
+        try await Task.sleep(for: .milliseconds(200))
+        let next = Task { try await client.signIn { _, _ in answer } }
+        try await Task.sleep(for: .milliseconds(200))
+        await slow.goesOn()
+        _ = await (ending.value, unlock.value)
+        let session = try await next.value
+        #expect(session.isKept)
+        let count = await phone.contents.count
+        #expect(count == 1)
+    }
+
+    /// The server ends a session that the user has replaced already. The stored sign-in belongs to the new one.
+    @Test("doesn’t cost the next sign-in its place on the phone when the answer comes late")
+    func lateAnswer() async throws {
+        let server = TransferServer(.newSignIn), client = client(server, phone: phone)
+        let answer = try answer, old = try await client.signIn { _, _ in answer }, request = try transfer()
+        await server.holdsBack()
+        let ending = Task { () -> SignInError? in
+            do throws(SignInError) { _ = try await old.send(request); return nil } catch { return error }
+        }
+        try #require(await server.isAsked())
+        let session = try await client.signIn { _, _ in answer }
+        await server.answers()
+        #expect(await ending.value == .newSignInNeeded)
+        #expect(session.isKept)
+        let count = await phone.contents.count
+        #expect(count == 1)
+        let token = try await session.accessToken()
+        #expect(token == "access-1")
+    }
+
+    /// The names of the three refusals count only with the status that belongs to them.
+    @Test("gives every other answer to the app", arguments: [
+        (503, ""), (403, #"{"error":"invalid_token"}"#), (403, #"{"error":"insufficient_user_authentication"}"#),
+        (401, #"{"error":"device_refused"}"#), (200, #"{"error":"device_refused"}"#), (401, ""), (403, #"{"error":"no_money"}"#),
+    ])
+    func other(status: Int, body: String) async throws {
+        let server = TransferServer(.other(status, body)), session = try await signIn(server)
+        let answer = try await session.send(transfer())
+        #expect(answer.status == status)
+        #expect(answer.body == Data(body.utf8))
+        let count = await server.asked.count
+        #expect(count == 1)
+        _ = try await session.accessToken()
     }
 
     /// The access token must not go anywhere else, also not by a mistake in the app.
@@ -239,6 +319,11 @@ struct DeviceSignTests {
         ("/private/var/containers/Bundle/Application/1/Signet.app/Signet", false),
         ("/Library/MobileSubstrate/MobileSubstrate.dylib", true), ("/var/jb/usr/lib/libellekit.dylib", true),
         ("/usr/lib/libhooker.dylib", true), ("/private/var/tmp/FridaGadget.dylib", true), ("/usr/lib/SUBSTITUTE-loader.dylib", true),
+        ("/Library/Frameworks/CydiaSubstrate.framework/CydiaSubstrate", true), ("/usr/lib/libsubstrate.dylib", true),
+        ("/usr/lib/frida/frida-agent.dylib", true), ("/usr/lib/libsubstitute.0.dylib", true),
+        // An innocent app or library whose name only looks like one of them.
+        ("/private/var/containers/Bundle/Application/1/Fridays.app/Fridays", false), ("/Bundle/1/Shop.app/Frameworks/BlackFriday.framework/BlackFriday", false),
+        ("/Bundle/1/Shop.app/Frameworks/SubstrateKit.framework/SubstrateKit", false), ("/Bundle/1/Substitutes.app/Substitutes", false),
     ])
     func libraries(path: String, isForeign: Bool) {
         #expect(ThisDevice.isInjected(path) == isForeign)
