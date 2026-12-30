@@ -38,6 +38,11 @@ public actor IdentityServer {
         var isSpent = false
     }
 
+    private struct AccessToken {
+        var session: UUID
+        var ends: Date
+    }
+
     private struct Tokens: Encodable {
         var access_token: String
         var refresh_token: String
@@ -53,6 +58,7 @@ public actor IdentityServer {
     private var codes: [String: Code] = [:]
     private var sessions: [UUID: Session] = [:]
     private var refreshTokens: [String: RefreshToken] = [:]
+    private var accessTokens: [String: AccessToken] = [:]
 
     public init(settings: Settings = Settings(), now: @escaping @Sendable () -> Date = { Date() }) {
         self.settings = settings
@@ -65,9 +71,11 @@ public actor IdentityServer {
         case ("POST", "/authorize"): signIn(request)
         case ("POST", "/token"): giveTokens(request)
         case ("GET", "/keys"): json(200, ["keys": [key.publicForm]])
+        case ("POST", "/transfer"): transfer(request)
         case (_, "/authorize"): HTTPResponse(status: 405, headers: ["Allow": "GET, POST"])
         case (_, "/token"): HTTPResponse(status: 405, headers: ["Allow": "POST"])
         case (_, "/keys"): HTTPResponse(status: 405, headers: ["Allow": "GET"])
+        case (_, "/transfer"): HTTPResponse(status: 405, headers: ["Allow": "POST"])
         default: HTTPResponse(status: 404)
         }
         response.headers["Cache-Control"] = "no-store"
@@ -168,8 +176,7 @@ public actor IdentityServer {
         // A spent token comes back only if two hold it, and one of them stole it. Nobody can tell who, so the session
         // ends for both. RFC 9700 describes this in section 4.14.2.
         if token.isSpent, settings.noticesReuse {
-            sessions[token.session] = nil
-            refreshTokens = refreshTokens.filter { $0.value.session != token.session }
+            end(token.session)
             return json(400, ["error": "invalid_grant"])
         }
         refreshTokens[text]?.isSpent = true
@@ -178,19 +185,56 @@ public actor IdentityServer {
 
     private func newTokens(for id: UUID, nonce: String?) -> HTTPResponse {
         guard let session = sessions[id] else { return json(500, ["error": "server_error"]) }
-        let time = Int(now().timeIntervalSince1970), refreshToken = Random.token()
+        let start = now(), time = Int(start.timeIntervalSince1970), refreshToken = Random.token(), accessToken = Random.token()
         do {
             let answer = try json(200, Tokens(
-                access_token: Random.token(),
+                access_token: accessToken,
                 refresh_token: refreshToken,
                 id_token: key.token(for: SigningKey.Claims(
                     iss: settings.issuer, sub: session.user, aud: session.client, nonce: nonce,
                     iat: time, exp: time + Self.tokenLife))))
             refreshTokens[refreshToken] = RefreshToken(session: id)
+            accessTokens = accessTokens.filter { $0.value.ends > start }
+            accessTokens[accessToken] = AccessToken(session: id, ends: start + TimeInterval(Self.tokenLife))
             return answer
         } catch {
             return json(500, ["error": "server_error"])
         }
+    }
+
+    /// Afterwards no token of this session is worth anything.
+    private func end(_ session: UUID) {
+        sessions[session] = nil
+        refreshTokens = refreshTokens.filter { $0.value.session != session }
+        accessTokens = accessTokens.filter { $0.value.session != session }
+    }
+
+    // MARK: The sensitive action
+
+    /// Moves no money. It stands for anything that an app wouldn't let everybody do.
+    private func transfer(_ request: HTTPRequest) -> HTTPResponse {
+        guard let header = request.authorization else { return unauthorized() }
+        let words = header.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false)
+        guard words.count == 2, words[0].lowercased() == "bearer", let token = accessTokens[String(words[1])], token.ends > now()
+        else { return unauthorized("invalid_token") }
+        guard settings.readsReports else { return json(200, ["result": "done"]) }
+        switch (request.device.flatMap(DeviceReport.init) ?? .worst).verdict {
+        case .allow:
+            return json(200, ["result": "done"])
+        case .newSignIn:
+            end(token.session)
+            // RFC 9470 names this error for a server that wants a new sign-in before it goes on.
+            return unauthorized("insufficient_user_authentication")
+        case .refuse:
+            return json(403, ["error": "device_refused"])
+        }
+    }
+
+    /// RFC 6750, section 3: a refusal names its reason, unless there was no token at all.
+    private func unauthorized(_ error: String? = nil) -> HTTPResponse {
+        var answer = json(401, error.map { ["error": $0] } ?? [:])
+        answer.headers["WWW-Authenticate"] = error.map { "Bearer error=\"\($0)\"" } ?? "Bearer"
+        return answer
     }
 
     private func json(_ status: Int, _ value: some Encodable) -> HTTPResponse {

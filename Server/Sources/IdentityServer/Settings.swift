@@ -10,6 +10,8 @@ public struct Settings: Sendable {
     public var users: [String: String]
     /// Whether the server ends a session when a spent refresh token comes back. Only a drill turns this off.
     public var noticesReuse: Bool
+    /// Whether the server looks at what a phone says about itself. Only a drill turns this off.
+    public var readsReports: Bool
 
     public init(
         issuer: String = "https://localhost:8443",
@@ -18,11 +20,13 @@ public struct Settings: Sendable {
             "signet-neighbour": "io.github.tommyonew.neighbour:/callback",
         ],
         users: [String: String] = ["ayu": "made-up-1", "bima": "made-up-2"],
-        noticesReuse: Bool = true
+        noticesReuse: Bool = true,
+        readsReports: Bool = true
     ) {
         self.issuer = issuer
         self.apps = apps
         self.users = users
         self.noticesReuse = noticesReuse
+        self.readsReports = readsReports
     }
 }

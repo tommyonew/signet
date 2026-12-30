@@ -35,7 +35,7 @@ package struct HTTPReader {
         }
         guard words[2] == "HTTP/1.1" else { return .refused(505) }
 
-        var length: String?
+        var length: String?, authorization: String?, device: String?
         var isChunked = false
         var hosts = 0
         for line in lines {
@@ -44,10 +44,17 @@ package struct HTTPReader {
                   !line[..<colon].contains(where: \.isWhitespace),
                   !line.unicodeScalars.contains(where: { $0.value < 32 && $0 != "\t" })
             else { return .refused(400) }
+            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
             switch line[..<colon].lowercased() {
             case "content-length":
                 guard length == nil else { return .refused(400) }
-                length = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                length = value
+            case "authorization":
+                guard authorization == nil else { return .refused(400) }
+                authorization = value
+            case "signet-device":
+                guard device == nil else { return .refused(400) }
+                device = value
             case "host":
                 hosts += 1
             case "transfer-encoding":
@@ -76,6 +83,6 @@ package struct HTTPReader {
         let target = words[1].split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
         return .done(HTTPRequest(
             method: String(words[0]), path: String(target[0]),
-            query: target.count == 2 ? String(target[1]) : "", body: body))
+            query: target.count == 2 ? String(target[1]) : "", body: body, authorization: authorization, device: device))
     }
 }
