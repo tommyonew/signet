@@ -1,7 +1,8 @@
 #!/bin/bash
-# Makes attack D5 on a real iPhone, in two halves. Between them, a person adds a
-# face in the iPhone's settings. Other apps may then ask for a new sign-in.
-# usage: TEAM=<your team id> scripts/drill-iphone save | open
+# Makes attacks D5 and D7 on a real iPhone. D5 has two halves. Between them, a
+# person adds a face in the iPhone's settings. Other apps may then ask for a new
+# sign-in. D7 attaches a debugger, and nobody has to do anything on the phone.
+# usage: TEAM=<your team id> scripts/drill-iphone save | open | debugger
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -9,7 +10,8 @@ app=io.github.tommyonew.signet.drill
 case "${1:-}" in
 save) half=--save-for-faces ;;
 open) half=--open-after-new-face ;;
-*) echo "usage: TEAM=<your team id> scripts/drill-iphone save | open" >&2; exit 2 ;;
+debugger) half=--watch-for-debugger ;;
+*) echo "usage: TEAM=<your team id> scripts/drill-iphone save | open | debugger" >&2; exit 2 ;;
 esac
 
 fail() {
@@ -28,7 +30,7 @@ phone="$(jq -r '[.result.devices[]
 [ -n "$phone" ] || { echo "Connect exactly one iPhone by cable, unlock it and turn on its developer mode." >&2; exit 1; }
 id="${phone%% *}"
 
-if [ "$half" = --save-for-faces ]; then
+if [ "$half" != --open-after-new-face ]; then
     [ -n "${TEAM:-}" ] || { echo "Set TEAM to the id of your developer team." >&2; exit 2; }
     scripts/limit "${BUILD_LIMIT:-600}" xcodebuild build \
         -project App/Signet.xcodeproj -scheme SignetDrill -configuration Release \
@@ -39,13 +41,22 @@ if [ "$half" = --save-for-faces ]; then
         build/DerivedData/Build/Products/Release-iphoneos/SignetDrill.app >build/iphone.log 2>&1 ||
         fail "the drill build could not be installed" build/iphone.log
 fi
-echo "Look at the iPhone now. It asks for your face, up to three times for each item."
+if [ "$half" = --watch-for-debugger ]; then
+    : >build/iphone.log
+    scripts/limit "${DRILL_LIMIT:-90}" scripts/attach-when-asked build/iphone.log "$id" >build/debugger.log 2>&1 &
+    debugger=$!
+    trap 'kill "$debugger" 2>/dev/null || true' EXIT
+else
+    echo "Look at the iPhone now. It asks for your face, up to three times for each item."
+fi
 ran=0
 scripts/limit "${DRILL_LIMIT:-90}" xcrun devicectl device process launch --console --terminate-existing \
     --device "$id" "$app" -- "$half" >build/iphone.log 2>&1 || ran=$?
 grep -E '^(D[0-9]+  |    )' build/iphone.log || true
-grep -q '^RESULT passed' build/iphone.log || fail "this half did not pass (devicectl ended with $ran)" build/iphone.log
-if [ "$half" = --save-for-faces ]; then
+grep -q '^RESULT passed' build/iphone.log || fail "this part did not pass (devicectl ended with $ran)" build/iphone.log
+if [ "$half" = --watch-for-debugger ]; then
+    echo "The library saw the debugger on a real iPhone: ${phone#* }"
+elif [ "$half" = --save-for-faces ]; then
     echo "Now add a face: Settings, Face ID & Passcode, Set Up an Alternate Appearance. Then run: scripts/drill-iphone open"
 else
     echo "D5 passed on a real iPhone: ${phone#* }"

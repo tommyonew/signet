@@ -1,13 +1,14 @@
 import Foundation
 
 /// Runs every drill when the app is started with `--run-drills`, writes the report and ends the app. On a real iPhone,
-/// `--save-for-faces` and `--open-after-new-face` are the two halves of D5.
+/// `--save-for-faces` and `--open-after-new-face` are the two halves of D5, and `--watch-for-debugger` is D7.
 /// `make drill` reads the lines that start with `RESULT`, one for each attack.
 public enum DrillRun {
     @MainActor
     public static func startIfAsked() {
         if CommandLine.arguments.contains("--save-for-faces") { return end(after: { await NewFaceOnPhone.save() }) }
         if CommandLine.arguments.contains("--open-after-new-face") { return end(after: { await NewFaceOnPhone.attack() }) }
+        if CommandLine.arguments.contains("--watch-for-debugger") { return end(after: { await SignsOnPhone.watch() }) }
         guard CommandLine.arguments.contains("--run-drills") else { return }
         end {
             var allPassed = true
