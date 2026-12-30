@@ -34,14 +34,12 @@ struct Report: Sendable {
         let attack: Drill.Attack
         let real: Drill.Outcome
         let control: Drill.Outcome
+
+        var hasPassed: Bool { real == .refused && control == .succeeded }
     }
 
     let drill: Drill
     let results: [Result]
-
-    var hasPassed: Bool {
-        !results.isEmpty && results.allSatisfy { $0.real == .refused && $0.control == .succeeded }
-    }
 
     var lines: [String] {
         ["\(drill.id)  \(drill.title)"] + results.flatMap { result in
