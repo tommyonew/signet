@@ -86,6 +86,9 @@ let tools = """\n    /another/tool\n    """|can't read
 /* // */ let hook = 1|can't read
 let tools = "\\(hook)"|can't read
 let tools = #"/another/tool"#|can't read
+// A comment\r\nlet hook = 1|can't read
+// A comment\rlet hook = 1|can't read
+/*\xcc\x88 // */ let hook = 1|can't read
 let tools = 1 // "\nlet hook = "/some/tool"|hook
 END
 

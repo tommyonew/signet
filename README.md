@@ -85,7 +85,7 @@ Each attack is made twice in the same way: on the library as it ships, which mus
 | D7 | Attaches a debugger to the running app | The server, which ends the session and wants a new sign-in. The refresh token that a debugger could read is worthless then. Without the debugger, the same session could do the sensitive action | A second server that ignores the reports |
 | D8 | Searches the finished app for the names of the device checks | A step before the compiler, which scrambles them, so none of them is found | The same app without that step and with its symbols |
 
-D1 to D7 run in a separate drill build of the demo app, made with the release settings. D8 searches the normal app. They fill in the server’s page themselves, so no browser opens. The app’s own tests sign in through the real one. The weakened versions of the library live in `Sources/SignetDrills`, and the normal app doesn’t contain them; `make audit` checks that. For D4, D6 and D7, `make drill` starts a second test server on port 8444 with those defences off. For D1, the first server also answers on port 8445, with a certificate that the app has no pin for. One of the app’s own tests signs in there too, and checks that the app tells the user to change the password.
+D1 to D7 run in a separate drill build of the demo app, made with the release settings. They fill in the server’s page themselves, so no browser opens. D8 searches the normal app. The app’s own tests sign in through the real one. The weakened versions of the library live in `Sources/SignetDrills`, and the normal app doesn’t contain them; `make audit` checks that. For D4, D6 and D7, `make drill` starts a second test server on port 8444 with those defences off. For D1, the first server also answers on port 8445, with a certificate that the app has no pin for. One of the app’s own tests signs in there too, and checks that the app tells the user to change the password.
 
 **D6 uses made-up signs.** An app on the simulator is a process of the Mac and sees the Mac’s files, so real readings would always look like a jailbreak. There, the library’s readings for files, the sandbox and libraries are always clean, and D6 replaces them with bad ones. The debugger in D7 is real: `make drill` attaches `lldb` to the app. That needs the Mac’s developer mode; `DevToolsSecurity -status` shows it.
 
@@ -97,7 +97,7 @@ D1 to D7 run in a separate drill build of the demo app, made with the release se
 
 `make audit` builds that copy for an iPhone, unsigned, and searches the app and its debug symbols for every word. It also runs the library’s tests on the copy, because a path that comes out wrong would switch a check off without a sound.
 
-**A new check can’t stay readable without a decision.** The step stops when `DeviceReadings.swift`, the file with the checks, holds a word that is neither in `protected-words.txt` nor in `known-words.txt`. It also stops when another file adds to the types of the checks, or when a protected word is left anywhere in the copy’s sources. It can’t notice a check that somebody writes in another file under names of its own.
+**A new check in these two files can’t stay readable by accident.** `DeviceReport.swift` and `DeviceReadings.swift` hold the checks. Every word of their code must be in `audit/protected-words.txt` or in `audit/known-words.txt`, or the step stops. The other Swift files of the library and the app may use the checks only in the ways that `audit/known-uses.txt` lists, and any other mention of a protected word stops the step too. Only the drills may do more, because they never ship. **It can’t see a check that somebody writes in another file without those words,** so a new check belongs in these two.
 
 **To ship an app like this, build it from the copy.** `scripts/scramble build/scrambled` makes it, and the project in `build/scrambled/App` is the one to build for a release. The project in `App` itself, and the package that another app imports, are not scrambled. It is no protection against a patient reader: the header `Signet-Device`, the app’s own messages and the calls to the system, such as `sysctl`, can still be read. The random names stand out too, so they show that something is hidden. No secret is ever in the app.
 
@@ -128,7 +128,7 @@ If Xcode says that the app id belongs to another team, change `PRODUCT_BUNDLE_ID
 | `Sources/SignetKit` | What an app imports |
 | `Sources/SignetDrills` | The attacks and the weakened versions, for the drill build only |
 | `Tests` | The library’s tests |
-| `audit` | The words that a finished app must not contain, and the other words of the device checks |
+| `audit` | The words that a finished app must not contain, the other words of the device checks, and how other files use them |
 | `App` | The demo app and its tests |
 | `Server` | The test server and its tests |
 | `scripts` | What `make` runs |

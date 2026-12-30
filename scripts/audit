@@ -61,12 +61,13 @@ symbols() { xcrun nm -U "$1" 2>/dev/null | grep -vcE ' (__mh_execute_header|radr
 # On one line, for a message.
 line() { paste -sd ',' - | sed 's/,/, /g'; }
 
-grep -vE '^(#|$)' audit/protected-words.txt >"$place/words"
+grep -vE '^(#|$)' audit/protected-words.txt >"$place/words" || fail "audit/protected-words.txt holds no word"
 {
     echo SignetDrills
     # Shorter names could be a part of another word.
     sed -nE 's/^(public |package |private |final )*(struct|class|enum|actor) ([A-Za-z]{8,}).*/\3/p' Sources/SignetDrills/*.swift
 } | sort -u >"$place/drills"
+[ "$(wc -l <"$place/drills")" -ge 5 ] || fail "too few names were found in Sources/SignetDrills to search for"
 
 scripts/setup >/dev/null
 scripts/limit 120 scripts/scramble "$copy" >build/scramble.log 2>&1 || fail "the sources could not be scrambled" build/scramble.log
