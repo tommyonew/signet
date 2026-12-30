@@ -59,11 +59,17 @@ private final class Guard: NSObject, URLSessionTaskDelegate {
     init(check: any ServerCheck) { self.check = check }
 
     /// Comes before the request is sent. If the server is accepted, the system still makes its own decision.
-    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge) async
-        -> (URLSession.AuthChallengeDisposition, URLCredential?) {
-        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust else { return (.performDefaultHandling, nil) }
-        guard let trust = challenge.protectionSpace.serverTrust, check.accepts(trust) else { return (.cancelAuthenticationChallenge, nil) }
-        return (.performDefaultHandling, nil)
+    /// The check may wait for the network. This form runs on the session's own queue, and an `async` one would hold up a
+    /// thread that Swift's tasks share.
+    func urlSession(
+        _ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        let space = challenge.protectionSpace
+        if space.authenticationMethod == NSURLAuthenticationMethodServerTrust {
+            guard let trust = space.serverTrust, check.accepts(trust) else { return completionHandler(.cancelAuthenticationChallenge, nil) }
+        }
+        completionHandler(.performDefaultHandling, nil)
     }
 
     func urlSession(

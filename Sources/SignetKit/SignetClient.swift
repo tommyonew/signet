@@ -85,8 +85,13 @@ public struct SignetClient: Sendable {
             throw .pageNotShown
         }
         let code = try attempt.code(from: answer)
-        let tokens = try await request.tokens(for: code, proof: attempt.values.proof)
-        let user = try await reader.user(in: tokens.id, nonce: attempt.values.nonce)
+        let tokens: Tokens, user: String
+        do throws(SignInError) {
+            tokens = try await request.tokens(for: code, proof: attempt.values.proof)
+            user = try await reader.user(in: tokens.id, nonce: attempt.values.nonce)
+        } catch {
+            throw error == .untrustedServer ? .untrustedServerAtSignIn : error
+        }
         // Only now is it clear who signed in, so nothing is stored before.
         let keeper = try await current.begin(storing: tokens.refresh) { [request, reader, vault] in
             TokenKeeper(tokens: tokens, user: user, isStored: $0, request: request, reader: reader, vault: vault)

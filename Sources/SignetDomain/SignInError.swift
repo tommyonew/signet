@@ -12,8 +12,12 @@ public enum SignInError: Error, Equatable, Sendable, CaseIterable {
     case untrustedIDToken
     case refusedByServer
     case serverNotReached
-    /// The phone doesn't trust the server's certificate, or the app doesn't know its key. Nothing was sent.
+    /// The phone doesn't trust the server's certificate, or the app doesn't know its key. The library sent it nothing.
     case untrustedServer
+    /// The same at a sign-in, which is worse. The user has just used a sign-in page in the system's browser, and the browser
+    /// checks only the certificate. If that page came from the wrong server too, it knows the password now. So tell the
+    /// user to change it.
+    case untrustedServerAtSignIn
     /// The settings hold no `https` address, no usable callback address, or fewer than two good pins.
     case unusableSettings
     /// No sign-in is stored that this phone can open: there never was one, or a face or finger was added or removed
