@@ -64,7 +64,7 @@ struct HomeView: View {
         case .signedOut: "You are signed out."
         case .signingIn: "Waiting for the sign-in page."
         case .signedIn(let session):
-            session.isKept ? "You are signed in." : "You are signed in. This iPhone can’t keep your sign-in, because it needs a passcode and Face ID or Touch ID for that."
+            session.isKept ? "You are signed in." : "You are signed in. This iPhone couldn’t save your sign-in. Please check that it has a passcode and Face ID or Touch ID."
         case .locked: "Your sign-in is saved on this iPhone."
         case .unlocking: "Waiting for Face ID or Touch ID."
         case .unlocked: "Your saved sign-in is open."
