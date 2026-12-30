@@ -27,7 +27,7 @@ actor FakeServer {
 
 /// Takes any ID token. These tests are about the steps around it, and `IDTokenTests` is about the token.
 private struct AnyToken: IDTokenReader {
-    func user(in token: String, nonce: String) -> String { "ayu" }
+    func user(in token: String, nonce: String?) -> String { "ayu" }
 }
 
 @MainActor
@@ -48,7 +48,8 @@ struct SignetClientTests {
             return try #require(URL(string: answer))
         }
         #expect(opened == ["/authorize", "io.github.tommyonew.signet"])
-        let isRight = session.tokens.access == "access-1" && session.tokens.refresh == "refresh-1" && session.tokens.id == "id-1"
+        let tokens = await session.tokens
+        let isRight = tokens.access == "access-1" && tokens.refresh == "refresh-1" && tokens.id == "id-1"
         #expect(isRight)
 
         let questions = await server.questions
@@ -150,7 +151,7 @@ struct SignetClientTests {
         let session = try await client(FakeServer()).signIn { _, _ in try #require(URL(string: answer)) }
         let attempt = try SignInAttempt(settings: .test, values: .madeUp)
         var text = ""
-        for thing in [session, session.tokens, attempt, attempt.values, attempt.values.proof] as [Any] {
+        for thing in await [session, session.tokens, attempt, attempt.values, attempt.values.proof] as [Any] {
             text += "\(thing) \(String(reflecting: thing)) "
             dump(thing, to: &text)
         }

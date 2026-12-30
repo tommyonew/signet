@@ -28,6 +28,7 @@ private actor StuckPhone: ItemStore {
 
     func holds(_ name: String) -> Bool { items[name] != nil }
     func remove(_ name: String) throws(ItemError) { guard items[name] == nil else { throw .refused } }
+    func replace(_ item: Data, as name: String, lock: ItemLock) throws(ItemError) { throw items[name] == nil ? .missing : .refused }
 }
 
 /// A phone whose Keychain answers nothing but errors.
@@ -36,6 +37,7 @@ private struct BrokenPhone: ItemStore {
     func open(_ name: String, reason: String) throws(ItemError) -> Data { throw .closed(errSecAuthFailed) }
     func holds(_ name: String) -> Bool { false }
     func remove(_ name: String) throws(ItemError) { throw .refused }
+    func replace(_ item: Data, as name: String, lock: ItemLock) throws(ItemError) { throw .refused }
 }
 
 @Suite("The vault")
@@ -218,11 +220,11 @@ struct KeychainTests {
 @Suite("A stored sign-in")
 struct StoredSignInTests {
     private struct AnyToken: IDTokenReader {
-        func user(in token: String, nonce: String) -> String { "ayu" }
+        func user(in token: String, nonce: String?) -> String { "ayu" }
     }
 
     private struct NoToken: IDTokenReader {
-        func user(in token: String, nonce: String) throws(SignInError) -> String { throw .untrustedIDToken }
+        func user(in token: String, nonce: String?) throws(SignInError) -> String { throw .untrustedIDToken }
     }
 
     private let phone = ModelPhone()
@@ -256,7 +258,7 @@ struct StoredSignInTests {
         let isThere = await later.hasStoredSignIn
         #expect(isThere)
         let stored = try await later.unlock(reason: "Test")
-        #expect(stored.refresh == "refresh-1")
+        #expect(await stored.tokens.refresh == "refresh-1")
         #expect(!"\(stored) \(String(reflecting: stored))".contains("refresh-1"))
     }
 
@@ -271,7 +273,7 @@ struct StoredSignInTests {
         // The user signs in again, and then it opens for everybody who is enrolled now.
         _ = try await signIn(client)
         let stored = try await client.unlock(reason: "Test")
-        #expect(stored.refresh == "refresh-1")
+        #expect(await stored.tokens.refresh == "refresh-1")
     }
 
     @Test("isn’t kept on a phone that can’t lock it, but the user is signed in")
