@@ -35,13 +35,16 @@ check "a log that isn't written to its end" 'DEBUGGER WANTED 4' ''
 # scripts/scramble has to stop when a check could stay readable. Each of these begins with a small tree that is right.
 tree() {
     rm -rf "$place/tree"
-    mkdir -p "$place/tree/audit" "$place/tree/App" "$place/tree/Sources/SignetData" "$place/tree/Sources/SignetKit"
+    mkdir -p "$place/tree/audit" "$place/tree/App" "$place/tree/Sources/SignetData" "$place/tree/Sources/SignetKit" "$place/tree/Sources/SignetDomain"
     checks="$place/tree/Sources/SignetData/DeviceReadings.swift"
+    report="$place/tree/Sources/SignetDomain/DeviceReport.swift"
     other="$place/tree/Sources/SignetKit/Other.swift"
     printf 'struct Checks {\n    // Looks for tools.\n    static let tools = ["/some/tool"]\n}\n' >"$checks"
+    printf 'struct Report {\n    static let header = "Known-Text"\n}\n' >"$report"
     printf 'let used = Checks.tools\n' >"$other"
-    printf '# Protected\nChecks\ntools\n/some/tool\n' >"$place/tree/audit/protected-words.txt"
-    printf '# Known\nstruct static\nlet\n' >"$place/tree/audit/known-words.txt"
+    printf '# Protected\nChecks\ntools\n/some/tool\nReport\n' >"$place/tree/audit/protected-words.txt"
+    printf '# Known\nstruct static\nlet header\n"Known-Text"\n' >"$place/tree/audit/known-words.txt"
+    printf '# How other files use them\nChecks.tools\n' >"$place/tree/audit/known-uses.txt"
 }
 scramble() { (cd "$place/tree" && ../../../scripts/limit 60 ../../../scripts/scramble "${1:-copy}" 2>&1); }
 
@@ -66,6 +69,9 @@ while IFS='|' read -r line word; do
     tree
     printf '%b\n' "$line" >>"$checks"
     refuse "a new check: $line" "$word"
+    tree
+    printf '%b\n' "$line" >>"$report"
+    refuse "a new check in the report: $line" "$word"
 done <<'END'
 fileprivate struct Hook {}|Hook
 extension Checks {\n    internal static let hook = 1\n}|hook
@@ -76,7 +82,11 @@ struct Checks {\n    struct tools {\n        let hook = 1\n    }\n}|hook
 let tools = 1, hook = 2|hook
 let (tools, hook) = (1, 2)|hook
 let tools = "/another/tool"|/another/tool
-let tools = """\n    /another/tool\n    """|more than one line
+let tools = """\n    /another/tool\n    """|can't read
+/* // */ let hook = 1|can't read
+let tools = "\\(hook)"|can't read
+let tools = #"/another/tool"#|can't read
+let tools = 1 // "\nlet hook = "/some/tool"|hook
 END
 
 while IFS='|' read -r line word; do
@@ -86,6 +96,11 @@ while IFS='|' read -r line word; do
 done <<'END'
 extension Checks { static let hook = 1 }|Other.swift adds to Checks
 struct Hook: Sendable, Checks {}|Other.swift adds to Checks
+extension SignetData.Checks { static let hook = 1 }|Other.swift adds to Checks
+extension Report { static let hook = 1 }|Other.swift adds to Report
+protocol Hook: Checks {}|Other.swift adds to Checks
+typealias Hook = Checks|Other.swift adds to Checks
+func hook<Sign: Checks>(_ sign: Sign) {}|Other.swift adds to Checks
 let used = "/some/tool"|/some/tool
 let used = "in /some/tool/hook"|/some/tool
 END
@@ -93,6 +108,16 @@ END
 tree
 echo /another/tool >>"$place/tree/audit/protected-words.txt"
 refuse "a word that no source holds" "not in the sources: /another/tool"
+tree
+scramble >/dev/null
+mv "$other" "$place/tree/Sources/SignetKit/New.swift"
+scramble >/dev/null
+if [ -e "$place/tree/copy/Sources/SignetKit/Other.swift" ] || [ ! -s "$place/tree/copy/Sources/SignetKit/New.swift" ]; then
+    echo "error: a file that is gone from the sources is still in the copy" >&2
+    exit 1
+fi
+passed=$((passed + 1))
+
 tree
 mkdir "$place/tree/mine" && echo mine >"$place/tree/mine/Package.swift"
 refuse "a folder that holds something else" "isn't an earlier copy" mine
