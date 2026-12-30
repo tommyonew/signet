@@ -94,7 +94,9 @@ final class SignInTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["Your sign-in is saved on this iPhone."].waitForExistence(timeout: 10))
         app.buttons["Unlock"].tap()
-        XCTAssertTrue(app.staticTexts["Your saved sign-in is open."].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Your saved sign-in is open."].waitForExistence(timeout: 30))
+        // The phone doesn't store the name. It comes from the server, with the new tokens.
+        XCTAssertTrue(app.staticTexts["User: ayu"].exists)
 
         app.buttons["Sign out"].tap()
         XCTAssertTrue(app.staticTexts["You are signed out."].waitForExistence(timeout: 10))
