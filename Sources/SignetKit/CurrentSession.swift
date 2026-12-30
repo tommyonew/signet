@@ -5,6 +5,7 @@ import SignetDomain
 /// sign-outs and unlocks take turns, and only the one whose turn it is changes the vault or the session.
 actor CurrentSession {
     private let vault: Vault
+    private let requests: ServerRequests
     private var keeper: TokenKeeper?
     private var unlocking: Task<Result<Session, SignInError>, Never>?
     private var isTaken = false
@@ -12,7 +13,14 @@ actor CurrentSession {
     /// How many sign-ins and sign-outs wait for their turn.
     private var changes = 0
 
-    init(vault: Vault) { self.vault = vault }
+    init(vault: Vault, requests: ServerRequests) {
+        self.vault = vault
+        self.requests = requests
+    }
+
+    nonisolated func session(of user: String, _ keeper: TokenKeeper) async -> Session {
+        await Session(user: user, isKept: keeper.isStored, keeper: keeper, requests: requests)
+    }
 
     /// Stores a new sign-in in the place of the one before it, and begins its session.
     func begin(storing token: String, _ begin: @Sendable (_ isStored: Bool) -> TokenKeeper) async throws(SignInError) -> TokenKeeper {
@@ -53,7 +61,7 @@ actor CurrentSession {
             keeper = current
             if await current.user == nil { try await current.newTokens() }
             guard let user = await current.user else { throw .sessionEnded }
-            return await .success(Session(user: user, isKept: current.isStored, keeper: current))
+            return await .success(session(of: user, current))
         } catch {
             return .failure(error)
         }

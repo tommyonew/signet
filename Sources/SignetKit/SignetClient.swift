@@ -7,6 +7,13 @@ import SwiftUI
 public typealias SignInSettings = SignetDomain.SignInSettings
 public typealias SignInError = SignetDomain.SignInError
 
+/// What the server answered to a request of the app. It describes itself without its contents.
+public struct ServerAnswer: Sendable, Hidden {
+    /// The HTTP status.
+    public let status: Int
+    public let body: Data
+}
+
 /// A signed-in user. It describes itself without its tokens.
 public struct Session: Sendable, Hidden {
     /// The server's name for the user, from the checked ID token.
@@ -15,11 +22,23 @@ public struct Session: Sendable, Hidden {
     /// Face ID or Touch ID. `SignetClient.hasStoredSignIn` says how it is now.
     public let isKept: Bool
     package let keeper: TokenKeeper
+    let requests: ServerRequests
 
     /// The access token for your requests to the server. It stays in memory. If it is about to end, this fetches a new
     /// one first, and ten calls at once send one request.
     public func accessToken() async throws(SignInError) -> String {
         try await keeper.accessToken()
+    }
+
+    /// Sends a request to your server, only if its key is one that the app knows. The request gets the access token and a
+    /// report of what the library saw on this phone. The server decides what the phone may do.
+    ///
+    /// Every answer comes back, whatever its status is, but for two: `newSignInNeeded` and `deviceRefused` are thrown. If the
+    /// server doesn't take the access token any more, the request goes out a second time with a new one.
+    /// - Parameter request: its address must be on the same server as `SignInSettings.issuer`, or this throws
+    ///   `unusableSettings`. A body belongs in `httpBody`.
+    public func send(_ request: URLRequest) async throws(SignInError) -> ServerAnswer {
+        try await requests.send(request, with: keeper)
     }
 
     package var tokens: Tokens {
@@ -37,6 +56,7 @@ public struct SignetClient: Sendable {
     private let newValues: @Sendable () -> SignInValues
     package let reader: any IDTokenReader
     package let vault: Vault
+    package let device: any DeviceSigns
     package let send: HTTPS.Send
     private let current: CurrentSession
 
@@ -46,17 +66,18 @@ public struct SignetClient: Sendable {
         self.init(settings: settings, vault: Vault(settings: settings, store: Keychain()), send: HTTPS(check: PinCheck(pins: settings.pins)).send)
     }
 
-    /// Without another `reader`, every ID token goes through `IDTokenCheck`.
+    /// Without another `reader`, every ID token goes through `IDTokenCheck`. Without another `device`, the signs are the real ones.
     package init(
         settings: SignInSettings, newValues: @escaping @Sendable () -> SignInValues = { SignInValues() },
-        reader: (any IDTokenReader)? = nil, vault: Vault, send: @escaping HTTPS.Send
+        reader: (any IDTokenReader)? = nil, vault: Vault, device: any DeviceSigns = ThisDevice(), send: @escaping HTTPS.Send
     ) {
         self.settings = settings
         self.newValues = newValues
         self.reader = reader ?? IDTokenCheck(settings: settings, send: send)
         self.vault = vault
+        self.device = device
         self.send = send
-        current = CurrentSession(vault: vault)
+        current = CurrentSession(vault: vault, requests: ServerRequests(settings: settings, device: device, send: send))
     }
 
     /// Opens the sign-in page in the system's browser and waits until the user has signed in.
@@ -96,7 +117,7 @@ public struct SignetClient: Sendable {
         let keeper = try await current.begin(storing: tokens.refresh) { [request, reader, vault] in
             TokenKeeper(tokens: tokens, user: user, isStored: $0, request: request, reader: reader, vault: vault)
         }
-        return await Session(user: user, isKept: keeper.isStored, keeper: keeper)
+        return await current.session(of: user, keeper)
     }
 
     private var request: TokenRequest { TokenRequest(settings: settings, send: send) }
