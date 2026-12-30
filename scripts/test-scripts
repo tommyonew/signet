@@ -32,19 +32,70 @@ check "the id of the iPhone" 'DEBUGGER WANTED 43.\r\n' 'device select made-up-id
 check "a log without a request" 'DEBUGGER WANTED\nDEBUGGER WANTED 4x.\nNO DEBUGGER WANTED 44.\n' ''
 # The number may be longer, and another process would get the debugger.
 check "a log that isn't written to its end" 'DEBUGGER WANTED 4' ''
-# scripts/scramble must stop when the list and the sources don't fit. Otherwise a new check could stay readable.
-# usage: refuse <what is checked> <list of words> <what the message must say>
+# scripts/scramble has to stop when a check could stay readable. Each of these begins with a small tree that is right.
+tree() {
+    rm -rf "$place/tree"
+    mkdir -p "$place/tree/audit" "$place/tree/App" "$place/tree/Sources/SignetData" "$place/tree/Sources/SignetKit"
+    checks="$place/tree/Sources/SignetData/DeviceReadings.swift"
+    other="$place/tree/Sources/SignetKit/Other.swift"
+    printf 'struct Checks {\n    // Looks for tools.\n    static let tools = ["/some/tool"]\n}\n' >"$checks"
+    printf 'let used = Checks.tools\n' >"$other"
+    printf '# Protected\nChecks\ntools\n/some/tool\n' >"$place/tree/audit/protected-words.txt"
+    printf '# Known\nstruct static\nlet\n' >"$place/tree/audit/known-words.txt"
+}
+scramble() { (cd "$place/tree" && ../../../scripts/limit 60 ../../../scripts/scramble "${1:-copy}" 2>&1); }
+
+# usage: refuse <what is checked> <what the message must say> [folder for the copy]
 refuse() {
     local said
-    mkdir -p "$place/tree/audit" "$place/tree/Sources/SignetData"
-    printf 'struct Checks {\n    static let tools = ["/some/tool"]\n}\n' >"$place/tree/Sources/SignetData/DeviceReadings.swift"
-    printf "$2" >"$place/tree/audit/protected-words.txt"
-    if said="$(cd "$place/tree" && ../../../scripts/limit 60 ../../../scripts/scramble copy 2>&1)"; then said="nothing, and it went on"; fi
-    [[ "$said" == *"$3"* ]] || { echo "error: $1: scripts/scramble said: $said" >&2; exit 1; }
+    if said="$(scramble "${3:-copy}")"; then said="nothing, and it went on"; fi
+    [[ "$said" == *"$2"* ]] || { echo "error: $1: scripts/scramble said: $said" >&2; exit 1; }
     passed=$((passed + 1))
 }
 
-refuse "a check that isn't on the list" 'Checks\n/some/tool\n' "aren't on the list: tools"
-refuse "a path that isn't on the list" 'Checks\ntools\n' "aren't on the list: /some/tool"
-refuse "a word that no source holds" 'Checks\ntools\n/some/tool\n/another/tool\n' "not in the sources: /another/tool"
+tree
+scramble >"$place/said" || { echo "error: a tree that is right: scripts/scramble said: $(cat "$place/said")" >&2; exit 1; }
+if [ ! -s "$place/tree/copy/Sources/SignetKit/Other.swift" ] || grep -rqE 'Checks|/some/tool|\.tools' "$place/tree/copy/Sources"; then
+    echo "error: a tree that is right: a protected word is still in the copy" >&2
+    exit 1
+fi
+scramble >"$place/said" || { echo "error: the same tree once more: scripts/scramble said: $(cat "$place/said")" >&2; exit 1; }
+passed=$((passed + 1))
+
+while IFS='|' read -r line word; do
+    tree
+    printf '%b\n' "$line" >>"$checks"
+    refuse "a new check: $line" "$word"
+done <<'END'
+fileprivate struct Hook {}|Hook
+extension Checks {\n    internal static let hook = 1\n}|hook
+extension Checks {\n    @inline(never) func hook() {}\n}|hook
+typealias Hook = Checks|Hook
+enum Checks {\n    case hook\n}|hook
+struct Checks {\n    struct tools {\n        let hook = 1\n    }\n}|hook
+let tools = 1, hook = 2|hook
+let (tools, hook) = (1, 2)|hook
+let tools = "/another/tool"|/another/tool
+let tools = """\n    /another/tool\n    """|more than one line
+END
+
+while IFS='|' read -r line word; do
+    tree
+    printf '%b\n' "$line" >>"$other"
+    refuse "a check in another file: $line" "$word"
+done <<'END'
+extension Checks { static let hook = 1 }|Other.swift adds to Checks
+struct Hook: Sendable, Checks {}|Other.swift adds to Checks
+let used = "/some/tool"|/some/tool
+let used = "in /some/tool/hook"|/some/tool
+END
+
+tree
+echo /another/tool >>"$place/tree/audit/protected-words.txt"
+refuse "a word that no source holds" "not in the sources: /another/tool"
+tree
+mkdir "$place/tree/mine" && echo mine >"$place/tree/mine/Package.swift"
+refuse "a folder that holds something else" "isn't an earlier copy" mine
+grep -q mine "$place/tree/mine/Package.swift" || { echo "error: scripts/scramble changed a folder that isn't its own" >&2; exit 1; }
+refuse "the sources themselves" "isn't an earlier copy" .
 echo "$passed script checks passed on this Mac"
