@@ -161,7 +161,9 @@ struct DeviceTests {
         let server = TransferServer(.tooOldOnce), session = try await signIn(server), request = try transfer()
         let statuses = try await withThrowingTaskGroup(of: Int.self) { group in
             for _ in 1...10 { group.addTask { try await session.send(request).status } }
-            return try await group.reduce(into: []) { $0.append($1) }
+            var statuses: [Int] = []
+            for try await status in group { statuses.append(status) }
+            return statuses
         }
         #expect(statuses == Array(repeating: 200, count: 10))
         // One for the sign-in and one for the new token.
