@@ -16,9 +16,11 @@ extension Drill {
         let phone = ModelPhone()
         // As every app gets it, with the signs of this device.
         let client = SignetClient(settings: settings, vault: Vault(settings: settings, store: phone), send: HTTPS.app.send)
-        let session: Session
+        let session: Session, read: Tokens
         do throws(SignInError) {
             session = try await client.signIn { page, _ in try await Visitor.ayu.signIn(on: page) }
+            // What somebody in the debugger could read.
+            read = await session.tokens
             if version == .real {
                 guard !client.device.hasDebugger else { return .unclear("a debugger was there from the start") }
                 guard try await session.transfer(on: settings) else { return .unclear("the server didn't do it without a debugger either") }
@@ -35,7 +37,15 @@ extension Drill {
             return .unclear("stopped by something else: \(error)")
         }
 
-        // Whoever sits in the debugger may have the tokens, so nothing of this session may go on.
+        // The tokens that were read must be worthless on the server too, or the app would only have locked out its own user.
+        // The server ends all of a session at once, so one of them is enough. The thief has no app, so this goes without one.
+        do throws(SignInError) {
+            _ = try await TokenRequest(settings: settings, send: HTTPS.outsideTheApp.send).tokens(refreshing: read.refresh)
+            return .unclear("the refresh token that was read still works")
+        } catch .sessionEnded {
+        } catch {
+            return .unclear("the refresh token that was read was stopped by something else: \(error)")
+        }
         guard await phone.contents.isEmpty else { return .unclear("the phone still keeps a token of the ended session") }
         do throws(SignInError) {
             _ = try await session.accessToken()
