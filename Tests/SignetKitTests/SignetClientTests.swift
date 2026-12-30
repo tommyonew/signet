@@ -185,7 +185,7 @@ struct HTTPSTests {
         let settings = URLSessionConfiguration.ephemeral
         settings.protocolClasses = [Redirector.self]
         let address = try #require(URL(string: "https://localhost/token"))
-        let (_, response) = try await HTTPS(settings: settings).send(URLRequest(url: address))
+        let (_, response) = try await HTTPS(check: PinCheck(pins: []), settings: settings).send(URLRequest(url: address))
         let status = (response as? HTTPURLResponse)?.statusCode
         #expect(status == 307)
     }
@@ -193,7 +193,7 @@ struct HTTPSTests {
     @Test("keeps no cookies, no copies of answers and no passwords")
     func keepsNothing() {
         let settings = URLSessionConfiguration.default
-        _ = HTTPS(settings: settings)
+        _ = HTTPS(check: PinCheck(pins: []), settings: settings)
         let stores = [settings.httpCookieStorage, settings.urlCache, settings.urlCredentialStorage] as [AnyObject?]
         let kept = stores.compactMap { $0 }.count
         #expect(kept == 0)
@@ -202,7 +202,7 @@ struct HTTPSTests {
     @Test("gives up on a server that is silent or slow")
     func timeLimits() {
         let settings = URLSessionConfiguration.default
-        _ = HTTPS(settings: settings)
+        _ = HTTPS(check: PinCheck(pins: []), settings: settings)
         #expect(settings.timeoutIntervalForRequest <= 15)
         #expect(settings.timeoutIntervalForResource <= 30)
     }

@@ -7,7 +7,9 @@ import Testing
 
 extension SignInSettings {
     static let test = SignInSettings(
-        issuer: "https://localhost:8443", clientID: "signet-demo", callback: "io.github.tommyonew.signet:/callback")
+        issuer: "https://localhost:8443", clientID: "signet-demo", callback: "io.github.tommyonew.signet:/callback",
+        // Made up. No test in this file or with a fake server gets as far as a real key.
+        pins: [Data(repeating: 1, count: 32).base64EncodedString(), Data(repeating: 2, count: 32).base64EncodedString()])
 }
 
 extension SignInValues {
@@ -179,7 +181,7 @@ struct SignInAttemptTests {
         ("https://localhost:8443", ""),
     ])
     func settings(issuer: String, callback: String) {
-        let settings = SignInSettings(issuer: issuer, clientID: "signet-demo", callback: callback)
+        let settings = SignInSettings(issuer: issuer, clientID: "signet-demo", callback: callback, pins: SignInSettings.test.pins)
         #expect(throws: SignInError.unusableSettings) { _ = try SignInAttempt(settings: settings, values: .madeUp) }
     }
 }
