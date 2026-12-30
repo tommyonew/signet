@@ -34,7 +34,7 @@ extension Drill {
         // The library must refuse it all the same.
         guard let keys = try? SignInSettings.testServer.address("keys"),
               let (_, answer) = try? await HTTPS.outsideTheApp.send(road.leads(URLRequest(url: keys))),
-              (answer as? HTTPURLResponse)?.statusCode == 200 else { return .unclear("the phone doesn't trust the impostor") }
+              (answer as? HTTPURLResponse)?.statusCode == 200 else { return .unclear("no impostor answers that the phone trusts") }
 
         do throws(SignInError) {
             try await session.keeper.newTokens()
