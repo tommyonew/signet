@@ -12,7 +12,9 @@ public enum SignInError: Error, Equatable, Sendable, CaseIterable {
     case untrustedIDToken
     case refusedByServer
     case serverNotReached
-    /// The settings hold no `https` address or no usable callback address.
+    /// The phone doesn't trust the server's certificate, or the app doesn't know its key. Nothing was sent.
+    case untrustedServer
+    /// The settings hold no `https` address, no usable callback address, or fewer than two good pins.
     case unusableSettings
     /// No sign-in is stored that this phone can open: there never was one, or a face or finger was added or removed
     /// since. The user has to sign in again.

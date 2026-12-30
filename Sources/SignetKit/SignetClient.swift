@@ -43,7 +43,7 @@ public struct SignetClient: Sendable {
     /// Keeps the sign-in in the Keychain, behind Face ID or Touch ID. For Face ID, the app's `Info.plist` must say why, under
     /// `NSFaceIDUsageDescription`.
     public init(settings: SignInSettings) {
-        self.init(settings: settings, vault: Vault(settings: settings, store: Keychain()), send: HTTPS.shared.send)
+        self.init(settings: settings, vault: Vault(settings: settings, store: Keychain()), send: HTTPS(check: PinCheck(pins: settings.pins)).send)
     }
 
     /// Without another `reader`, every ID token goes through `IDTokenCheck`.
