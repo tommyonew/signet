@@ -10,9 +10,9 @@ public struct TLSIdentity: Sendable {
     private let contents: Data
     private let passphrase: String
 
-    /// Which of the certificates that `make setup` made. The app has a pin for each of them but the last one.
+    /// Which of the certificates that `make setup` made. The app has a pin for the first one, and none for the other.
     public enum Name: String, Sendable {
-        case inUse = "server", backup = "next", other = "other"
+        case inUse = "server", other = "other"
     }
 
     /// Reads the files that `make setup` made, and checks that they can be used.
