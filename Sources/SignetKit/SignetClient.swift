@@ -21,7 +21,7 @@ public struct SignetClient: Sendable {
 
     private let settings: SignInSettings
     private let newValues: @Sendable () -> SignInValues
-    private let reader: any IDTokenReader
+    package let reader: any IDTokenReader
     private let send: HTTPS.Send
 
     public init(settings: SignInSettings) {
