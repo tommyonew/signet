@@ -96,7 +96,7 @@ enum NewFaceOnPhone {
     /// Before the new face: both items are stored, and both open. Otherwise the second start would prove nothing.
     static func save() async -> Bool {
         for (name, vault) in [("the library's lock", real), ("the weakened lock", weakened)] {
-            guard await vault.keep(text) else {
+            guard (try? await vault.keep(text)) == true, await vault.holdsToken else {
                 say("D5  Not stored with \(name). Does this iPhone have a passcode and Face ID?")
                 return false
             }
@@ -108,15 +108,20 @@ enum NewFaceOnPhone {
     }
 
     /// After the new face: the real one must be gone, and the weakened one must still open. Both are deleted only after
-    /// that, so a second try is possible if nobody looked at the phone in time.
+    /// that, so a second try is possible if nobody looked at the phone in time. At the end the user signs in again.
     static func attack() async -> Bool {
+        // The app asks this at its start, without a question to the user.
+        let isThere = await real.holdsToken
+        say("D5  After the new face, the phone says that the library's item is \(isThere ? "STILL THERE" : "gone")")
         let refusal = await open(real, reason: "After the new face, with the library's lock")
         say("D5  After the new face, with the library's lock: \(refusal.map { "refused (\($0))" } ?? "NOT REFUSED")")
         let control = await open(weakened, reason: "After the new face, with the weakened lock")
         say("        control, with a lock that takes every enrolled face: \(control.map { "REFUSED (\($0)), so this drill proves nothing yet" } ?? "it opens")")
         guard refusal == .nothingStored, control == nil else { return false }
+        let isKept = (try? await real.keep(text)) == true, problem = await open(real, reason: "A new sign-in, with the library's lock")
+        say("D5  A new sign-in is \(isKept ? "stored" : "NOT STORED"), and \(problem.map { "it stays closed (\($0))" } ?? "it opens")")
         for vault in [real, weakened] { try? await vault.forget() }
-        return true
+        return !isThere && isKept && problem == nil
     }
 
     /// Nil if the item opened. It asks three times, because a face is easily missed.

@@ -73,7 +73,7 @@ TEAM=<your team id> scripts/drill-iphone save
 scripts/drill-iphone open
 ```
 
-It stores a made-up text in the phone’s own Keychain, because the phone can’t reach the test server. Other apps that depend on Face ID may ask for a new sign-in afterwards.
+If Xcode says that the app id belongs to another team, change `PRODUCT_BUNDLE_IDENTIFIER` in the project and `app` in the script to one of your own. The drill stores a made-up text in the phone’s own Keychain, because the phone can’t reach the test server. Other apps that depend on Face ID may ask for a new sign-in afterwards.
 
 ## What is where
 
