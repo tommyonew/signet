@@ -2,7 +2,7 @@
 
 Signet is a small iOS sign-in library with a demo app. It is being built to prove its security by attacking itself: one command will run eight attacks and show that each one is refused.
 
-**Where it stands:** the demo app signs a user in on the page of a test server, and two of the eight attacks, D2 and D3, are refused. The app forgets the tokens when it closes.
+**Where it stands:** the demo app signs a user in on the page of a test server and keeps the sign-in behind Face ID or Touch ID. Three of the eight attacks, D2, D3 and D5, are refused. D5 has passed only with a stand-in for the phone’s Keychain, so it isn’t proven yet. The app can open a stored sign-in, but it can’t use it at the server until the next step is built.
 
 ## Try it
 
@@ -37,6 +37,12 @@ let client = SignetClient(settings: SignInSettings(
 // `browser` is SwiftUI’s `@Environment(\.webAuthenticationSession)`.
 let session = try await client.signIn(with: browser)
 // session.user is the server’s name for the user.
+
+// In a later start of the app:
+if await client.hasStoredSignIn {
+    let stored = try await client.unlock(reason: "Opens your saved sign-in.")
+}
+try await client.signOut()
 ```
 
 - **The page** opens in the system’s browser, `ASWebAuthenticationSession`, so the app never sees the password. It shares no cookies with Safari, so each sign-in asks for the password again.
@@ -44,6 +50,8 @@ let session = try await client.signIn(with: browser)
 - **An answer counts only if its `state` is the one of this sign-in.** The library checks that before it uses anything else in the answer, and otherwise sends nothing to the server.
 - **The ID token says who signed in, and the library checks it first.** It must be signed with ES256 by a key that the server publishes, and made by this server, for this app and for this sign-in, by its `nonce`. Its times must be right, and the two clocks may differ by 60 seconds. The library never takes the way of checking from the token.
 - **Codes and tokens** go to the server over `https` only, and never follow it to another address. A session, a token or an error never shows them when it is printed.
+- **Only the refresh token is stored,** in the Keychain, and only after the ID token was checked. It opens only for a face or finger that was enrolled when the user signed in. It needs a passcode, and it never moves to another phone. If the phone can’t lock it like that, nothing is stored: the user is signed in, and `session.isKept` is false.
+- **For Face ID,** your app’s `Info.plist` must say why it asks, under `NSFaceIDUsageDescription`.
 
 ## The attacks
 
@@ -51,17 +59,28 @@ Each attack is made twice in the same way: on the library as it ships, which mus
 
 | Drill | Attack | What refuses it | The weakened version |
 | --- | --- | --- | --- |
-| D2 | Sends an ID token that is unsigned, signed by another key, or meant for another app | The checks of the ID token | Takes the user’s name from the token without a check |
+| D2 | Sends an ID token that is unsigned, signed by another key, or meant for another app | The checks of the ID token, and nothing is stored | Takes the user’s name from the token without a check |
 | D3 | Replays an old sign-in answer: an old code, and an old ID token | Its `state`, and the `nonce` in the token, belong to another sign-in | Uses the same secret values in every sign-in |
+| D5 | Adds a new face to the phone and opens the stored sign-in with it | The lock of the stored token, which takes only the faces that were enrolled at the sign-in | Uses a lock that takes every enrolled face |
 
-The attacks run in a separate drill build of the demo app, made with the release settings. They fill in the server’s page themselves, so no browser opens. The app’s own tests sign in through the real one. The weakened versions live in `Sources/SignetDrills`, and the normal app doesn’t contain them. The other six attacks aren’t built yet.
+The attacks run in a separate drill build of the demo app, made with the release settings. They fill in the server’s page themselves, so no browser opens. The app’s own tests sign in through the real one. The weakened versions live in `Sources/SignetDrills`, and the normal app doesn’t contain them. The other five attacks aren’t built yet.
+
+**D5 needs a real iPhone.** The simulator’s Keychain opens every item without asking for a face. So in `make drill`, a small model plays the phone. It shows that the library asks for the right lock and copes with the refusal, not that the phone obeys. For the real thing, connect one iPhone with Face ID and developer mode:
+
+```sh
+TEAM=<your team id> scripts/drill-iphone save
+# Add a face: Settings, Face ID & Passcode, Set Up an Alternate Appearance
+scripts/drill-iphone open
+```
+
+It stores a made-up text in the phone’s own Keychain, because the phone can’t reach the test server. Other apps that depend on Face ID may ask for a new sign-in afterwards.
 
 ## What is where
 
 | Folder | What it holds |
 | --- | --- |
 | `Sources/SignetDomain` | The rules of sign-in, without network, Keychain or screen |
-| `Sources/SignetData` | The network, and later the Keychain and the readings from the phone |
+| `Sources/SignetData` | The network and the Keychain, and later the readings from the phone |
 | `Sources/SignetKit` | What an app imports |
 | `Sources/SignetDrills` | The attacks and the weakened versions, for the drill build only |
 | `Tests` | The library’s tests |
@@ -87,5 +106,6 @@ It is a small Swift program for tests and the demo. It must never face the inter
 - Built with Xcode 27.3 (27C47) and Swift 6.4.4.
 - The server and the library’s rules were tested on a Mac with macOS 26.6.2.
 - The app and the drill were tested on the iPhone 17 simulator with iOS 27.3, the one version installed. The app is built for iOS 17 or later, but no earlier version was tested.
+- The Keychain’s lock was not tested: the simulator doesn’t have one. The app’s own test shows only that a sign-in is stored, found after a restart and deleted.
 - Nothing was tested on a real iPhone.
 - The GitHub Actions file, `.github/workflows/checks.yml`, has never run. It is unproven until the first push.

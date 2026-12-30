@@ -9,6 +9,10 @@ final class SignInTests: XCTestCase {
     override func setUp() async throws {
         continueAfterFailure = false
         app.launch()
+        // The simulator still keeps the sign-in of an earlier test, also when the app was deleted since.
+        let start = app.buttons.matching(NSPredicate(format: "label IN %@", ["Unlock", "Sign in"])).firstMatch
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        if app.buttons["Unlock"].exists { app.buttons["Sign out"].tap() }
         XCTAssertTrue(app.staticTexts["You are signed out."].waitForExistence(timeout: 10))
     }
 
@@ -41,14 +45,19 @@ final class SignInTests: XCTestCase {
     /// Types into a field of the page and makes sure that the text arrived. What is typed before the keyboard is up
     /// gets lost, and then the page would refuse the sign-in for the wrong reason.
     private func type(_ text: String, into field: XCUIElement) {
-        field.tap()
-        // With a hardware keyboard there is none on the screen, so its absence is no failure.
-        _ = app.keyboards.firstMatch.waitForExistence(timeout: 10)
-        field.typeText(text)
-        // The page shows a password as dots, so only the length can be compared.
-        let arrived = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value MATCHES %@", ".{\(text.count)}"), object: field)
-        XCTAssertEqual(XCTWaiter().wait(for: [arrived], timeout: 10), .completed, "The page didn’t get what was typed.")
+        for _ in 1...3 {
+            field.tap()
+            // With a hardware keyboard there is none on the screen, so its absence is no failure.
+            _ = app.keyboards.firstMatch.waitForExistence(timeout: 2)
+            field.typeText(text)
+            // The page shows a password as dots, so only the length can be compared.
+            let arrived = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "value MATCHES %@", ".{\(text.count)}"), object: field)
+            if XCTWaiter().wait(for: [arrived], timeout: 5) == .completed { return }
+            // Some of it may have arrived.
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: text.count))
+        }
+        XCTFail("The page didn’t get what was typed.")
     }
 
     func testTheUserSignsInOnTheServersPage() {
@@ -73,6 +82,25 @@ final class SignInTests: XCTestCase {
         app.buttons["Sign out"].tap()
         XCTAssertTrue(app.staticTexts["You are signed out."].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["User: ayu"].exists)
+    }
+
+    /// The simulator's Keychain never asks for a face, so this shows only that the sign-in is stored and found again.
+    func testTheSignInIsStillThereAfterARestart() {
+        openPage()
+        fill(password: "made-up-1")
+        XCTAssertTrue(app.staticTexts["You are signed in."].waitForExistence(timeout: 30))
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Your sign-in is saved on this iPhone."].waitForExistence(timeout: 10))
+        app.buttons["Unlock"].tap()
+        XCTAssertTrue(app.staticTexts["Your saved sign-in is open."].waitForExistence(timeout: 10))
+
+        app.buttons["Sign out"].tap()
+        XCTAssertTrue(app.staticTexts["You are signed out."].waitForExistence(timeout: 10))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["You are signed out."].waitForExistence(timeout: 10))
     }
 
     func testClosingThePageSignsNobodyIn() {

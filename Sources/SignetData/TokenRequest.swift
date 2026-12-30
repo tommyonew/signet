@@ -31,8 +31,7 @@ package struct TokenRequest: Sendable {
         ]).utf8)
 
         let body = try await HTTPS.body(of: request, send: send)
-        // The decoder's own error could quote the answer, so it goes no further.
-        guard let answer = try? JSONDecoder().decode(Answer.self, from: body),
+        guard let answer = StrictJSON.read(Answer.self, from: body),
               answer.token_type.lowercased() == "bearer",
               !answer.access_token.isEmpty, !answer.refresh_token.isEmpty, !answer.id_token.isEmpty
         else { throw .unreadableAnswer }

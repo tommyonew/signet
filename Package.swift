@@ -14,7 +14,7 @@ let package = Package(
         .target(name: "SignetData", dependencies: ["SignetDomain"]),
         .target(name: "SignetKit", dependencies: ["SignetDomain", "SignetData"]),
         .target(name: "SignetDrills", dependencies: ["SignetKit", "SignetDomain", "SignetData"]),
-        .testTarget(name: "SignetKitTests", dependencies: ["SignetKit", "SignetDomain", "SignetData"]),
+        .testTarget(name: "SignetKitTests", dependencies: ["SignetKit", "SignetDomain", "SignetData", "SignetDrills"]),
     ],
     swiftLanguageModes: [.v6]
 )

@@ -39,6 +39,13 @@ struct Signer: Sendable {
         return try "\(text).\(signature(for: text).rawRepresentation.base64URL)"
     }
 
+    /// A token whose two parts are written exactly like this. The names must be right in both, so that only the way they
+    /// are written can be wrong.
+    func rawToken(header: Data = json(header), claims: Data = json(claims())) throws -> String {
+        let text = "\(header.base64URL).\(claims.base64URL)"
+        return try "\(text).\(signature(for: text).rawRepresentation.base64URL)"
+    }
+
     /// What the server publishes about this key.
     func publicForm(changing changes: [String: String?] = [:]) -> String {
         let point = key.publicKey.rawRepresentation
@@ -129,7 +136,7 @@ struct IDTokenTests {
         ["alg": #""none""#], ["alg": #""HS256""#], ["alg": #""RS256""#], ["alg": #""es256""#], ["alg": nil],
         ["kid": #""key-2""#], ["kid": nil],
         // RFC 7515: a reader must refuse a token that asks for something it doesn't know.
-        ["crit": #"["exp"]"#],
+        ["crit": #"["exp"]"#], ["crit": "null"], ["crit": "[]"],
     ] as [[String: String?]])
     func wrongHeader(header: [String: String?]) throws {
         let user = try user(in: signer.token(header: header))
@@ -152,6 +159,71 @@ struct IDTokenTests {
             let user = try user(in: wrong)
             #expect(user == nil)
         }
+    }
+
+    @Test("is refused with a line break inside a part", arguments: ["\n", "\r\n", " ", "\t"])
+    func brokenLine(gap: String) throws {
+        let parts = try signer.token().split(separator: ".").map(String.init)
+        for wrong in parts.indices {
+            let token = parts.enumerated().map { $0 == wrong ? $1.prefix(8) + gap + $1.dropFirst(8) : $1 }.joined(separator: ".")
+            let user = try user(in: token)
+            #expect(user == nil)
+        }
+    }
+
+    /// RFC 7515 forbids two equal names in a header. Two readers could disagree on which of them counts.
+    @Test("is refused if a name appears twice", arguments: [
+        #""alg":"none""#, #""alg":"ES256""#, #""\u0061lg":"none""#, #""kid":"key-2""#, #""more":{"a":1,"a":2}"#, #""more":[{"a":1,"a":1}]"#,
+    ])
+    func repeatedHeader(field: String) throws {
+        let honest = String(decoding: Signer.json(Signer.header), as: UTF8.self).dropFirst().dropLast()
+        for header in ["{\(field),\(honest)}", "{\(honest),\(field)}"] {
+            let user = try user(in: signer.rawToken(header: Data(header.utf8)))
+            #expect(user == nil)
+        }
+    }
+
+    @Test("is refused if a claim appears twice", arguments: [
+        #""sub":"bima""#, #""nonce":"nonce-0""#, #""aud":"signet-neighbour""#, #""exp":1"#, #""\u0065xp":1"#, #""iss":"https://localhost:8443""#,
+    ])
+    func repeatedClaim(field: String) throws {
+        let honest = String(decoding: Signer.json(Signer.claims()), as: UTF8.self).dropFirst().dropLast()
+        for claims in ["{\(field),\(honest)}", "{\(honest),\(field)}"] {
+            let user = try user(in: signer.rawToken(claims: Data(claims.utf8)))
+            #expect(user == nil)
+        }
+    }
+
+    @Test("is refused if it isn’t written as strictly as JSON asks")
+    func looseForm() throws {
+        let header = Signer.json(Signer.header), claims = Signer.json(Signer.claims())
+        let mark = Data([0xEF, 0xBB, 0xBF])
+        func loose(_ json: Data) throws -> [Data] {
+            let text = String(decoding: json, as: UTF8.self)
+            return try [
+                mark + json, #require(text.data(using: .utf16)), #require(text.data(using: .utf16LittleEndian)),
+                Data((text.dropLast() + ",}").utf8), Data((text + "{}").utf8), Data("[\(text)]".utf8), Data((text.dropLast()).utf8),
+            ]
+        }
+        for wrong in try loose(header) {
+            let user = try user(in: signer.rawToken(header: wrong))
+            #expect(user == nil)
+        }
+        for wrong in try loose(claims) {
+            let user = try user(in: signer.rawToken(claims: wrong))
+            #expect(user == nil)
+        }
+    }
+
+    /// Swift finds these two spellings of one letter equal. The standards ask for the same characters.
+    @Test("is refused if a name is only spelled alike")
+    func spelledAlike() throws {
+        let rules = IDTokenRules(issuer: "https://localhost:8443", clientID: "caf\u{E9}")
+        let now = Date(timeIntervalSince1970: TimeInterval(Signer.time))
+        let same = try rules.user(in: signer.token(claims: ["aud": "\"caf\u{E9}\""]), nonce: "nonce-1", keys: signer.keys(), now: now)
+        #expect(same == "ayu")
+        let alike = try signer.token(claims: ["aud": "\"cafe\u{301}\""]), keys = try signer.keys()
+        #expect(throws: SignInError.untrustedIDToken) { _ = try rules.user(in: alike, nonce: "nonce-1", keys: keys, now: now) }
     }
 
     @Test("is refused if the server’s key isn’t made for it", arguments: [
@@ -197,7 +269,7 @@ actor SigningServer {
     }
 }
 
-/// These use the library as an app gets it, so nothing here says that it should check the token.
+/// Nothing here says that the library should check the token. It has to do so by itself.
 @MainActor
 @Suite("The library and the ID token")
 struct CheckedSignInTests {
@@ -205,9 +277,16 @@ struct CheckedSignInTests {
     private let now = Int(Date().timeIntervalSince1970)
 
     private func signIn(_ server: SigningServer) async throws -> Session {
-        try await SignetClient(settings: .test, newValues: { .madeUp }, send: server.send).signIn { _, _ in
+        try await SignetClient(settings: .test, newValues: { .madeUp }, vault: .test, send: server.send).signIn { _, _ in
             try #require(URL(string: "io.github.tommyonew.signet:/callback?code=code-1&state=state-1"))
         }
+    }
+
+    /// An app can't leave the check out, because its only way to make a client puts the check in.
+    @Test("checks the ID token in every app")
+    func asAnAppGetsIt() {
+        let isChecked = SignetClient(settings: .test).reader is IDTokenCheck
+        #expect(isChecked)
     }
 
     @Test("asks for the server’s keys and says who signed in")
@@ -239,6 +318,8 @@ struct CheckedSignInTests {
     @Test("gives no session without the server’s keys", arguments: [
         (500, "", .refusedByServer), (404, #"{"keys":[]}"#, .refusedByServer),
         (200, "", .unreadableAnswer), (200, "[]", .unreadableAnswer), (200, #"{"keys":[]}"#, .untrustedIDToken),
+        // RFC 7517 forbids two equal names here too.
+        (200, #"{"keys":[],"keys":[]}"#, .unreadableAnswer),
     ] as [(Int, String, SignInError)])
     func noKeys(status: Int, body: String, expected: SignetDomain.SignInError) async throws {
         let server = SigningServer(token: try signer.token(at: now)) { (status, body) }

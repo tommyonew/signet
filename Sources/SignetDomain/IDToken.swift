@@ -8,7 +8,7 @@ package struct ServerKey: Decodable, Sendable {
 
     /// The key, if it has this name and is made for ES256 signatures.
     func publicKey(named name: String) -> P256.Signing.PublicKey? {
-        guard kid == name, kty == "EC", crv == "P-256", alg ?? "ES256" == "ES256", use ?? "sig" == "sig",
+        guard kid?.isExactly(name) == true, kty == "EC", crv == "P-256", alg ?? "ES256" == "ES256", use ?? "sig" == "sig",
               let x = x.flatMap({ Data(base64URL: $0) }), let y = y.flatMap({ Data(base64URL: $0) })
         else { return nil }
         return try? P256.Signing.PublicKey(rawRepresentation: x + y)
@@ -26,8 +26,18 @@ package struct IDTokenRules: Sendable {
     private static let leeway: TimeInterval = 60
 
     private struct Header: Decodable {
+        private enum Name: CodingKey { case alg, kid, crit }
+
         let alg, kid: String
-        let crit: [String]?
+        /// Whether the token asks for something that its reader must know. This library knows nothing of that kind.
+        let hasDemands: Bool
+
+        init(from decoder: any Decoder) throws {
+            let fields = try decoder.container(keyedBy: Name.self)
+            alg = try fields.decode(String.self, forKey: .alg)
+            kid = try fields.decode(String.self, forKey: .kid)
+            hasDemands = fields.contains(.crit)
+        }
     }
 
     private struct Claims: Decodable {
@@ -58,7 +68,7 @@ package struct IDTokenRules: Sendable {
     package func user(in token: String, nonce: String, keys: [ServerKey], now: Date) throws(SignInError) -> String {
         let parts = token.split(separator: ".", omittingEmptySubsequences: false)
         // The library checks with ES256 and nothing else. A token that names another way is refused, not obeyed.
-        guard parts.count == 3, let header = Self.read(Header.self, from: parts[0]), header.alg == "ES256", header.crit == nil,
+        guard parts.count == 3, let header = Self.read(Header.self, from: parts[0]), header.alg == "ES256", !header.hasDemands,
               let bytes = Data(base64URL: parts[2]), let signature = try? P256.Signing.ECDSASignature(rawRepresentation: bytes)
         else { throw .untrustedIDToken }
         let signed = Data("\(parts[0]).\(parts[1])".utf8)
@@ -68,13 +78,13 @@ package struct IDTokenRules: Sendable {
         // Only now is it clear that the server wrote the claims.
         let time = now.timeIntervalSince1970
         guard let claims = Self.read(Claims.self, from: parts[1]),
-              claims.iss == issuer, claims.aud.names == [clientID], claims.nonce == nonce, !claims.sub.isEmpty,
+              claims.iss.isExactly(issuer), claims.aud.names.count == 1, claims.aud.names[0].isExactly(clientID),
+              claims.nonce.isExactly(nonce), !claims.sub.isEmpty,
               claims.iat <= time + Self.leeway, claims.exp > time - Self.leeway else { throw .untrustedIDToken }
         return claims.sub
     }
 
-    // The decoder's own error could quote the token, so it goes no further.
     private static func read<Part: Decodable>(_ type: Part.Type, from text: Substring) -> Part? {
-        Data(base64URL: text).flatMap { try? JSONDecoder().decode(type, from: $0) }
+        Data(base64URL: text).flatMap { StrictJSON.read(type, from: $0) }
     }
 }

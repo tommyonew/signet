@@ -33,7 +33,7 @@ package struct SignInAttempt: Sendable, Hidden {
         address.scheme = address.scheme?.lowercased()
         guard address == callback else { throw .unreadableAnswer }
         // The state comes first. Nothing else in the answer counts before it is clear whose answer it is.
-        guard fields["state"] == values.state else { throw .answerFromAnotherSignIn }
+        guard fields["state"]?.isExactly(values.state) == true else { throw .answerFromAnotherSignIn }
         guard fields["error"] == nil else { throw .refusedByServer }
         guard let code = fields["code"] else { throw .unreadableAnswer }
         return code

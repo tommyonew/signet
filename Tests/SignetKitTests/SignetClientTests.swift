@@ -36,7 +36,7 @@ struct SignetClientTests {
     private let answer = "io.github.tommyonew.signet:/callback?code=code-1&state=state-1"
 
     private func client(_ server: FakeServer) -> SignetClient {
-        SignetClient(settings: .test, newValues: { .madeUp }, reader: AnyToken(), send: server.send)
+        SignetClient(settings: .test, newValues: { .madeUp }, reader: AnyToken(), vault: .test, send: server.send)
     }
 
     @Test("opens the page and swaps the code for tokens")
@@ -69,7 +69,7 @@ struct SignetClientTests {
 
     @Test("uses new values for every sign-in")
     func newValues() async {
-        let client = SignetClient(settings: .test, send: FakeServer().send)
+        let client = SignetClient(settings: .test, vault: .test, send: FakeServer().send)
         var pages = Set<URL>()
         for _ in 0..<3 {
             _ = try? await client.signIn { page, _ in
@@ -128,7 +128,7 @@ struct SignetClientTests {
 
     @Test("says so when the server can’t be reached")
     func noServer() async {
-        let client = SignetClient(settings: .test, newValues: { .madeUp }, send: { _ in throw URLError(.cannotConnectToHost) })
+        let client = SignetClient(settings: .test, newValues: { .madeUp }, vault: .test, send: { _ in throw URLError(.cannotConnectToHost) })
         await #expect(throws: SignInError.serverNotReached) {
             _ = try await client.signIn { _, _ in try #require(URL(string: answer)) }
         }
@@ -136,7 +136,7 @@ struct SignetClientTests {
 
     @Test("doesn’t blame the server when the sign-in is cancelled")
     func cancelled() async {
-        let client = SignetClient(settings: .test, newValues: { .madeUp }, send: { _ in
+        let client = SignetClient(settings: .test, newValues: { .madeUp }, vault: .test, send: { _ in
             withUnsafeCurrentTask { $0?.cancel() }
             throw URLError(.cancelled)
         })
