@@ -105,6 +105,15 @@ struct SignInAttemptTests {
         #expect(throws: SignInError.answerFromAnotherSignIn) { _ = try attempt.code(from: answer) }
     }
 
+    @Test("refuses a state that is only spelled alike")
+    func spelledAlike() throws {
+        let attempt = try SignInAttempt(settings: .test, values: SignInValues(state: "caf\u{E9}", nonce: "nonce-1", proof: SignInValues.madeUp.proof))
+        let same = try attempt.code(from: answer("io.github.tommyonew.signet:/callback?code=code-1&state=caf%C3%A9"))
+        #expect(same == "code-1")
+        let alike = try answer("io.github.tommyonew.signet:/callback?code=code-1&state=cafe%CC%81")
+        #expect(throws: SignInError.answerFromAnotherSignIn) { _ = try attempt.code(from: alike) }
+    }
+
     @Test("refuses an answer that it can’t read", arguments: [
         "io.github.tommyonew.signet:/callback?state=state-1",
         "io.github.tommyonew.signet:/callback?state=state-1&code=",

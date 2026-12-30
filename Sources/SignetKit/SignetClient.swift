@@ -14,15 +14,21 @@ public struct Session: Sendable, Hidden {
     /// Whether the phone keeps the sign-in for the next start of the app. It can't do that without a passcode, or
     /// without Face ID or Touch ID.
     public let isKept: Bool
-    package let tokens: Tokens
+    package let keeper: TokenKeeper
+
+    /// The access token for your requests to the server. It stays in memory. If it is about to end, this fetches a new
+    /// one first, and ten calls at once send one request.
+    public func accessToken() async throws(SignInError) -> String {
+        try await keeper.accessToken()
+    }
+
+    package var tokens: Tokens {
+        get async { await keeper.tokens }
+    }
 }
 
-/// A sign-in of an earlier start of the app. It describes itself without its token.
-public struct StoredSignIn: Sendable, Hidden {
-    package let refresh: String
-}
-
-/// Signs users in.
+/// Signs users in. Use one client for each server, and keep it for as long as the app runs, because it makes sure that
+/// there is one session at a time.
 public struct SignetClient: Sendable {
     /// Shows a page and returns the address that it sends the browser to.
     package typealias Browser = @MainActor (_ page: URL, _ callbackScheme: String) async throws -> URL
@@ -32,6 +38,7 @@ public struct SignetClient: Sendable {
     package let reader: any IDTokenReader
     package let vault: Vault
     private let send: HTTPS.Send
+    private let current: CurrentSession
 
     /// Keeps the sign-in in the Keychain, behind Face ID or Touch ID. For Face ID, the app's `Info.plist` must say why, under
     /// `NSFaceIDUsageDescription`.
@@ -49,6 +56,7 @@ public struct SignetClient: Sendable {
         self.reader = reader ?? IDTokenCheck(settings: settings, send: send)
         self.vault = vault
         self.send = send
+        current = CurrentSession(vault: vault)
     }
 
     /// Opens the sign-in page in the system's browser and waits until the user has signed in.
@@ -77,25 +85,32 @@ public struct SignetClient: Sendable {
             throw .pageNotShown
         }
         let code = try attempt.code(from: answer)
-        let tokens = try await TokenRequest(settings: settings, send: send).tokens(for: code, proof: attempt.values.proof)
+        let tokens = try await request.tokens(for: code, proof: attempt.values.proof)
         let user = try await reader.user(in: tokens.id, nonce: attempt.values.nonce)
         // Only now is it clear who signed in, so nothing is stored before.
-        return Session(user: user, isKept: await vault.keep(tokens.refresh), tokens: tokens)
+        let keeper = try await current.begin(storing: tokens.refresh) { [request, reader, vault] in
+            TokenKeeper(tokens: tokens, user: user, isStored: $0, request: request, reader: reader, vault: vault)
+        }
+        return await Session(user: user, isKept: keeper.isStored, keeper: keeper)
     }
+
+    private var request: TokenRequest { TokenRequest(settings: settings, send: send) }
 
     /// Whether the phone keeps a sign-in of an earlier start of the app. It asks the user for nothing.
     public var hasStoredSignIn: Bool {
         get async { await vault.holdsToken }
     }
 
-    /// Opens the stored sign-in with a face or finger that was enrolled when the user signed in.
+    /// Opens the stored sign-in with a face or finger that was enrolled when the user signed in, and fetches new tokens.
     /// - Parameter reason: tells the user why the phone asks. It should be short and not name the app.
-    public func unlock(reason: String) async throws(SignInError) -> StoredSignIn {
-        StoredSignIn(refresh: try await vault.token(reason: reason))
+    public func unlock(reason: String) async throws(SignInError) -> Session {
+        try await current.unlock(reason: reason) { [request, reader, vault] in
+            TokenKeeper(stored: $0, request: request, reader: reader, vault: vault)
+        }
     }
 
-    /// Forgets the stored sign-in.
+    /// Ends the session in the app and forgets the stored sign-in.
     public func signOut() async throws(SignInError) {
-        try await vault.forget()
+        try await current.end()
     }
 }

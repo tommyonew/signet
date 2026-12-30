@@ -23,8 +23,9 @@ package struct ItemLock: Sendable, Equatable {
 package enum ItemError: Error, Equatable {
     /// There is no such item, or it was made for other faces or fingers.
     case missing
-    /// The item is there, but it stays closed: the face didn't match, or the user closed the question.
-    case closed
+    /// The item is there, but it stays closed: the face didn't match, or the user closed the question. The number is
+    /// the Keychain's own reason.
+    case closed(OSStatus)
     /// The phone can't do it, for example because it has no passcode.
     case refused
 }
@@ -36,6 +37,9 @@ package protocol ItemStore: Sendable {
     func open(_ name: String, reason: String) async throws(ItemError) -> Data
     /// Whether there is such an item. The phone asks for nothing.
     func holds(_ name: String) async -> Bool
+    /// Puts an item in the place of an older one. If there is none any more, it adds nothing and says `.missing`. Nothing
+    /// else can happen to the item in between.
+    func replace(_ item: Data, as name: String, lock: ItemLock) async throws(ItemError)
     /// Afterwards there is no such item, whether there was one or not.
     func remove(_ name: String) async throws(ItemError)
 }
@@ -55,12 +59,25 @@ package struct Vault: Sendable {
 
     /// Stores a token in the place of the one before it, and says whether that worked. If the phone can't lock it as
     /// it should be, the token isn't stored at all.
-    package func keep(_ token: String) async -> Bool {
+    package func keep(_ token: String) async throws(SignInError) -> Bool {
+        // First of all the old token goes. It may belong to somebody else, so it must not outlive this sign-in.
+        try await forget()
         do throws(ItemError) {
-            // First of all the old token goes. It may belong to somebody else, so it must not outlive this sign-in.
-            try await store.remove(name)
             try await store.add(Data(token.utf8), as: name, lock: lock)
             return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Stores the token of a refresh, and says whether that worked. If the phone doesn't hold the older one any more, the
+    /// user has signed out, or a face was added. Then a new token must not bring the sign-in back.
+    package func renew(_ token: String) async throws(SignInError) -> Bool {
+        do throws(ItemError) {
+            try await store.replace(Data(token.utf8), as: name, lock: lock)
+            return true
+        } catch .missing {
+            throw .nothingStored
         } catch {
             return false
         }

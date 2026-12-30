@@ -19,6 +19,9 @@ public enum SignInError: Error, Equatable, Sendable, CaseIterable {
     case nothingStored
     /// The stored sign-in stays locked, because the face didn't match or the user closed the question. It is still there.
     case notUnlocked
+    /// The session is over, and the user has to sign in again. The server ends it when a refresh token comes back
+    /// that was used before, because then somebody has a copy. A sign-out or a newer sign-in ends it too.
+    case sessionEnded
     /// The phone didn't delete the stored sign-in.
     case notForgotten
 }

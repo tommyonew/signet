@@ -20,6 +20,7 @@ extension SignInError {
         case .unusableSettings: "This app’s server address is wrong."
         case .nothingStored: "Your saved sign-in can’t be opened any more. This happens when a face or finger was added or removed. Please sign in again."
         case .notUnlocked: "Your saved sign-in stays locked."
+        case .sessionEnded: "Your session has ended. Somebody else may have used your sign-in, so please sign in again."
         case .notForgotten: "This iPhone didn’t delete your saved sign-in. Please try again."
         }
     }

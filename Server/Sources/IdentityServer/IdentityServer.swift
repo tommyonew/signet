@@ -27,6 +27,17 @@ public actor IdentityServer {
         var ends: Date
     }
 
+    /// Everything that began with one sign-in. It has one good refresh token at a time.
+    private struct Session {
+        var client: String
+        var user: String
+    }
+
+    private struct RefreshToken {
+        var session: UUID
+        var isSpent = false
+    }
+
     private struct Tokens: Encodable {
         var access_token: String
         var refresh_token: String
@@ -40,6 +51,8 @@ public actor IdentityServer {
     private let key = SigningKey()
     private var tickets: [String: Ticket] = [:]
     private var codes: [String: Code] = [:]
+    private var sessions: [UUID: Session] = [:]
+    private var refreshTokens: [String: RefreshToken] = [:]
 
     public init(settings: Settings = Settings(), now: @escaping @Sendable () -> Date = { Date() }) {
         self.settings = settings
@@ -50,7 +63,7 @@ public actor IdentityServer {
         var response = switch (request.method, request.path) {
         case ("GET", "/authorize"): openPage(request)
         case ("POST", "/authorize"): signIn(request)
-        case ("POST", "/token"): redeem(request)
+        case ("POST", "/token"): giveTokens(request)
         case ("GET", "/keys"): json(200, ["keys": [key.publicForm]])
         case (_, "/authorize"): HTTPResponse(status: 405, headers: ["Allow": "GET, POST"])
         case (_, "/token"): HTTPResponse(status: 405, headers: ["Allow": "POST"])
@@ -117,13 +130,18 @@ public actor IdentityServer {
 
     // MARK: Tokens
 
-    private func redeem(_ request: HTTPRequest) -> HTTPResponse {
+    private func giveTokens(_ request: HTTPRequest) -> HTTPResponse {
         guard let values = Form.read(String(decoding: request.body, as: UTF8.self)), let grant = values["grant_type"] else {
             return json(400, ["error": "invalid_request"])
         }
-        guard grant == "authorization_code" else {
-            return json(400, ["error": "unsupported_grant_type"])
+        return switch grant {
+        case "authorization_code": redeem(values)
+        case "refresh_token": refresh(values)
+        default: json(400, ["error": "unsupported_grant_type"])
         }
+    }
+
+    private func redeem(_ values: [String: String]) -> HTTPResponse {
         // A code is spent by any attempt, so nobody can try a second verifier.
         let found = values["code"].flatMap { codes.removeValue(forKey: $0) }
         guard values["code"] != nil, let client = values["client_id"], let address = values["redirect_uri"],
@@ -135,14 +153,41 @@ public actor IdentityServer {
               Data(SHA256.hash(data: Data(verifier.utf8))).base64URL == code.question.challenge
         else { return json(400, ["error": "invalid_grant"]) }
 
-        let time = Int(now().timeIntervalSince1970)
+        let session = UUID()
+        sessions[session] = Session(client: code.question.client, user: code.user)
+        return newTokens(for: session, nonce: code.question.nonce)
+    }
+
+    private func refresh(_ values: [String: String]) -> HTTPResponse {
+        guard let text = values["refresh_token"], let client = values["client_id"] else {
+            return json(400, ["error": "invalid_request"])
+        }
+        guard let token = refreshTokens[text], sessions[token.session]?.client == client else {
+            return json(400, ["error": "invalid_grant"])
+        }
+        // A spent token comes back only if two hold it, and one of them stole it. Nobody can tell who, so the session
+        // ends for both. RFC 9700 describes this in section 4.14.2.
+        if token.isSpent, settings.noticesReuse {
+            sessions[token.session] = nil
+            refreshTokens = refreshTokens.filter { $0.value.session != token.session }
+            return json(400, ["error": "invalid_grant"])
+        }
+        refreshTokens[text]?.isSpent = true
+        return newTokens(for: token.session, nonce: nil)
+    }
+
+    private func newTokens(for id: UUID, nonce: String?) -> HTTPResponse {
+        guard let session = sessions[id] else { return json(500, ["error": "server_error"]) }
+        let time = Int(now().timeIntervalSince1970), refreshToken = Random.token()
         do {
-            return try json(200, Tokens(
+            let answer = try json(200, Tokens(
                 access_token: Random.token(),
-                refresh_token: Random.token(),
+                refresh_token: refreshToken,
                 id_token: key.token(for: SigningKey.Claims(
-                    iss: settings.issuer, sub: code.user, aud: code.question.client, nonce: code.question.nonce,
+                    iss: settings.issuer, sub: session.user, aud: session.client, nonce: nonce,
                     iat: time, exp: time + Self.tokenLife))))
+            refreshTokens[refreshToken] = RefreshToken(session: id)
+            return answer
         } catch {
             return json(500, ["error": "server_error"])
         }

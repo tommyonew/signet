@@ -6,14 +6,17 @@ struct HomeView: View {
     private enum Step {
         case starting, signedOut, signingIn, signedIn(Session)
         /// The phone keeps a sign-in of an earlier start of the app.
-        case locked, unlocking, unlocked
-        case failed(SignInError)
+        case locked, unlocking, unlocked(Session)
+        /// The phone may still keep the sign-in, and then the user can try again.
+        case failed(SignInError, isStored: Bool)
     }
 
     @Environment(\.webAuthenticationSession) private var browser
     @State private var step = Step.starting
 
-    private let client = SignetClient(settings: .demo)
+    /// One for as long as the app runs, also when SwiftUI makes this view again.
+    private static let client = SignetClient(settings: .demo)
+    private var client: SignetClient { Self.client }
 
     var body: some View {
         VStack(spacing: 24) {
@@ -25,16 +28,14 @@ struct HomeView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("message")
             switch step {
-            case .signedIn(let session):
+            case .signedIn(let session), .unlocked(let session):
                 Text("User: \(session.user)")
                 signOutButton
             case .starting, .signingIn, .unlocking:
                 ProgressView()
-            case .locked, .failed(.notUnlocked):
+            case .locked, .failed(_, isStored: true):
                 Button("Unlock") { unlock() }
                     .buttonStyle(.borderedProminent)
-                signOutButton
-            case .unlocked, .failed(.notForgotten):
                 signOutButton
             case .signedOut, .failed:
                 Button("Sign in") { signIn() }
@@ -63,13 +64,16 @@ struct HomeView: View {
         case .starting: ""
         case .signedOut: "You are signed out."
         case .signingIn: "Waiting for the sign-in page."
-        case .signedIn(let session):
-            session.isKept ? "You are signed in." : "You are signed in. This iPhone can’t keep your sign-in, because it needs a passcode and Face ID or Touch ID for that."
+        case .signedIn(let session): "You are signed in." + warning(for: session)
         case .locked: "Your sign-in is saved on this iPhone."
         case .unlocking: "Waiting for Face ID or Touch ID."
-        case .unlocked: "Your saved sign-in is open."
-        case .failed(let error): error.message
+        case .unlocked(let session): "Your saved sign-in is open." + warning(for: session)
+        case .failed(let error, _): error.message
         }
+    }
+
+    private func warning(for session: Session) -> String {
+        session.isKept ? "" : " This iPhone couldn’t save your sign-in for the next time. Please check that it has a passcode and Face ID or Touch ID."
     }
 
     private func signIn() {
@@ -80,8 +84,7 @@ struct HomeView: View {
     private func unlock() {
         step = .unlocking
         run { () throws(SignInError) in
-            _ = try await client.unlock(reason: "Opens your saved sign-in.")
-            return .unlocked
+            .unlocked(try await client.unlock(reason: "Opens your saved sign-in."))
         }
     }
 
@@ -90,7 +93,7 @@ struct HomeView: View {
             do throws(SignInError) {
                 step = try await work()
             } catch {
-                step = .failed(error)
+                step = .failed(error, isStored: await client.hasStoredSignIn)
             }
         }
     }

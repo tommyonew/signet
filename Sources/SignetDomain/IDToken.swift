@@ -17,7 +17,8 @@ package struct ServerKey: Decodable, Sendable {
 
 /// Gives the user that an ID token names, or refuses the token.
 package protocol IDTokenReader: Sendable {
-    func user(in token: String, nonce: String) async throws(SignInError) -> String
+    /// - Parameter nonce: the nonce of the sign-in. Nil for the ID token of a refresh, which must have none.
+    func user(in token: String, nonce: String?) async throws(SignInError) -> String
 }
 
 /// The rules for an ID token, from OpenID Connect Core 1.0, section 3.1.3.7.
@@ -41,7 +42,8 @@ package struct IDTokenRules: Sendable {
     }
 
     private struct Claims: Decodable {
-        let iss, sub, nonce: String
+        let iss, sub: String
+        let nonce: String?
         let aud: Audience
         let iat, exp: TimeInterval
     }
@@ -65,7 +67,7 @@ package struct IDTokenRules: Sendable {
     }
 
     /// The user that a token names, if this server made it for this app and this sign-in, and it is still good.
-    package func user(in token: String, nonce: String, keys: [ServerKey], now: Date) throws(SignInError) -> String {
+    package func user(in token: String, nonce: String?, keys: [ServerKey], now: Date) throws(SignInError) -> String {
         let parts = token.split(separator: ".", omittingEmptySubsequences: false)
         // The library checks with ES256 and nothing else. A token that names another way is refused, not obeyed.
         guard parts.count == 3, let header = Self.read(Header.self, from: parts[0]), header.alg == "ES256", !header.hasDemands,
@@ -79,9 +81,15 @@ package struct IDTokenRules: Sendable {
         let time = now.timeIntervalSince1970
         guard let claims = Self.read(Claims.self, from: parts[1]),
               claims.iss.isExactly(issuer), claims.aud.names.count == 1, claims.aud.names[0].isExactly(clientID),
-              claims.nonce.isExactly(nonce), !claims.sub.isEmpty,
+              Self.isSame(claims.nonce, nonce), !claims.sub.isEmpty,
               claims.iat <= time + Self.leeway, claims.exp > time - Self.leeway else { throw .untrustedIDToken }
         return claims.sub
+    }
+
+    /// A token with a nonce belongs to a sign-in, so it is refused where none is expected, and the other way round.
+    private static func isSame(_ nonce: String?, _ expected: String?) -> Bool {
+        guard let nonce, let expected else { return nonce == nil && expected == nil }
+        return nonce.isExactly(expected)
     }
 
     private static func read<Part: Decodable>(_ type: Part.Type, from text: Substring) -> Part? {

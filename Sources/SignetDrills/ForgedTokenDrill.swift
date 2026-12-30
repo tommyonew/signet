@@ -44,7 +44,7 @@ extension Drill {
 private struct TrustingReader: IDTokenReader {
     private struct Claims: Decodable { let sub: String }
 
-    func user(in token: String, nonce: String) throws(SignInError) -> String {
+    func user(in token: String, nonce: String?) throws(SignInError) -> String {
         let parts = token.split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count == 3, let json = Data(base64URL: parts[1]), let claims = try? JSONDecoder().decode(Claims.self, from: json)
         else { throw .unreadableAnswer }

@@ -1,3 +1,4 @@
+import Foundation
 import Security
 import SignetData
 import SignetDomain
@@ -22,11 +23,10 @@ extension Drill {
         case .real: Vault(settings: .testServer, store: phone)
         case .weakened: Vault(settings: .testServer, store: phone, lock: .anyFace)
         }
+        // Another start of the app, with nothing in memory.
         let client = SignetClient(settings: .testServer, vault: vault, send: HTTPS.shared.send)
-        let token: String
         do throws(SignInError) {
-            token = try await signIn(client)
-            guard try await client.unlock(reason: "Drill").refresh == token else { return .unclear("the phone kept something else") }
+            guard try await signInAndUnlock(vault) else { return .unclear("the phone kept something else") }
         } catch {
             return .unclear("Ayu couldn't sign in and open the stored sign-in: \(error)")
         }
@@ -34,7 +34,7 @@ extension Drill {
         await phone.enroll(Visitor.bima.name)
         await phone.isShown(Visitor.bima.name)
         do throws(SignInError) {
-            return try await client.unlock(reason: "Drill").refresh == token ? .succeeded : .unclear("something else was opened")
+            return try await client.unlock(reason: "Drill").user == Visitor.ayu.name ? .succeeded : .unclear("something else was opened")
         } catch .nothingStored {
         } catch {
             return .unclear("stopped by something else: \(error)")
@@ -43,60 +43,102 @@ extension Drill {
         // The defence must not lock Ayu out: a new sign-in works, and the phone keeps it.
         await phone.isShown(Visitor.ayu.name)
         do throws(SignInError) {
-            let newToken = try await signIn(client)
-            return try await client.unlock(reason: "Drill").refresh == newToken ? .refused : .unclear("the new sign-in wasn't kept")
+            return try await signInAndUnlock(vault) ? .refused : .unclear("the new sign-in wasn't kept")
         } catch {
             return .unclear("Ayu can't sign in again: \(error)")
         }
     }
 
+    /// Whether Ayu can sign in, and open the stored sign-in in the next start of the app.
     @MainActor
-    private static func signIn(_ client: SignetClient) async throws(SignInError) -> String {
-        try await client.signIn { page, _ in try await Visitor.ayu.signIn(on: page) }.tokens.refresh
+    private static func signInAndUnlock(_ vault: Vault) async throws(SignInError) -> Bool {
+        func start() -> SignetClient { SignetClient(settings: .testServer, vault: vault, send: HTTPS.shared.send) }
+        let session = try await start().signIn { page, _ in try await Visitor.ayu.signIn(on: page) }
+        guard session.isKept else { return false }
+        return try await start().unlock(reason: "Drill").user == Visitor.ayu.name
     }
 }
 
 /// D5 on a real iPhone, with its own Keychain. Only a person can add a face, so it takes two starts of the app. The
 /// stored text is made up, because the phone can't reach the test server.
 enum NewFaceOnPhone {
+    /// The phone's Keychain, which also writes down why an item stays closed.
+    private struct Witness: ItemStore {
+        private let keychain = Keychain()
+
+        func add(_ item: Data, as name: String, lock: ItemLock) async throws(ItemError) { try await keychain.add(item, as: name, lock: lock) }
+        func replace(_ item: Data, as name: String, lock: ItemLock) async throws(ItemError) { try await keychain.replace(item, as: name, lock: lock) }
+        func holds(_ name: String) async -> Bool { await keychain.holds(name) }
+        func remove(_ name: String) async throws(ItemError) { try await keychain.remove(name) }
+
+        func open(_ name: String, reason: String) async throws(ItemError) -> Data {
+            do throws(ItemError) {
+                return try await keychain.open(name, reason: reason)
+            } catch {
+                NewFaceOnPhone.say("        the Keychain says: \(error)")
+                throw error
+            }
+        }
+    }
+
     private static let text = "made-up"
 
-    private static let real = Vault(settings: .testServer, store: Keychain())
+    /// Writes a line at once, so that the log shows what the phone is waiting for.
+    private static func say(_ line: String) {
+        print(line)
+        fflush(nil)
+    }
+
+    private static let real = Vault(settings: .testServer, store: Witness())
     private static let weakened: Vault = {
         var settings = SignInSettings.testServer
         settings.clientID += "-weakened"
-        return Vault(settings: settings, store: Keychain(), lock: .anyFace)
+        return Vault(settings: settings, store: Witness(), lock: .anyFace)
     }()
 
     /// Before the new face: both items are stored, and both open. Otherwise the second start would prove nothing.
     static func save() async -> Bool {
         for (name, vault) in [("the library's lock", real), ("the weakened lock", weakened)] {
-            guard await vault.keep(text) else {
-                print("D5  Not stored with \(name). Does this iPhone have a passcode and Face ID?")
+            guard (try? await vault.keep(text)) == true, await vault.holdsToken else {
+                say("D5  Not stored with \(name). Does this iPhone have a passcode and Face ID?")
                 return false
             }
-            let opened = await open(vault, reason: "Test 1: \(name)")
-            print("D5  Before the new face, with \(name): \(opened.map { "it stays closed (\($0))" } ?? "it opens")")
-            guard opened == nil else { return false }
+            let problem = await open(vault, reason: "Before the new face, with \(name)")
+            say("D5  Before the new face, with \(name): \(problem.map { "it stays closed (\($0))" } ?? "it opens")")
+            guard problem == nil else { return false }
         }
         return true
     }
 
-    /// After the new face: the real one must be gone, and the weakened one must still open.
+    /// After the new face: the real one must be gone, and the weakened one must still open. Both are deleted only after
+    /// that, so a second try is possible if nobody looked at the phone in time. At the end the user signs in again.
     static func attack() async -> Bool {
-        let refusal = await open(real, reason: "Test 2: the library's lock"), control = await open(weakened, reason: "Test 2: the weakened lock")
-        print("D5  After the new face, with the library's lock: \(refusal.map { "refused (\($0))" } ?? "NOT REFUSED")")
-        print("        control, with a lock that takes every enrolled face: \(control.map { "REFUSED (\($0)), so this drill proves nothing" } ?? "it opens")")
+        // The app asks this at its start, without a question to the user.
+        let isThere = await real.holdsToken
+        say("D5  After the new face, the phone says that the library's item is \(isThere ? "STILL THERE" : "gone")")
+        let refusal = await open(real, reason: "After the new face, with the library's lock")
+        say("D5  After the new face, with the library's lock: \(refusal.map { "refused (\($0))" } ?? "NOT REFUSED")")
+        let control = await open(weakened, reason: "After the new face, with the weakened lock")
+        say("        control, with a lock that takes every enrolled face: \(control.map { "REFUSED (\($0)), so this drill proves nothing yet" } ?? "it opens")")
+        guard refusal == .nothingStored, control == nil else { return false }
+        let isKept = (try? await real.keep(text)) == true, problem = await open(real, reason: "A new sign-in, with the library's lock")
+        say("D5  A new sign-in is \(isKept ? "stored" : "NOT STORED"), and \(problem.map { "it stays closed (\($0))" } ?? "it opens")")
         for vault in [real, weakened] { try? await vault.forget() }
-        return refusal == .nothingStored && control == nil
+        return !isThere && isKept && problem == nil
     }
 
-    /// Nil if the item opened.
+    /// Nil if the item opened. It asks three times, because a face is easily missed.
     private static func open(_ vault: Vault, reason: String) async -> SignInError? {
-        do throws(SignInError) {
-            return try await vault.token(reason: reason) == text ? nil : .unreadableAnswer
-        } catch {
-            return error
+        var problem: SignInError?
+        for _ in 1...3 {
+            say("        the phone may ask for a face now: \(reason)")
+            do throws(SignInError) {
+                return try await vault.token(reason: reason) == text ? nil : .unreadableAnswer
+            } catch {
+                problem = error
+                guard error == .notUnlocked else { break }
+            }
         }
+        return problem
     }
 }

@@ -7,7 +7,8 @@ struct SigningKey: Sendable {
         var iss: String
         var sub: String
         var aud: String
-        var nonce: String
+        /// Missing in the ID token of a refresh, as OpenID Connect Core 1.0 advises in section 12.2.
+        var nonce: String?
         var iat: Int
         var exp: Int
     }

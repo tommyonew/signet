@@ -106,6 +106,16 @@ struct IDTokenTests {
         #expect(user == nil)
     }
 
+    @Test("of a refresh has no nonce, and can’t be one of a sign-in")
+    func refreshed() throws {
+        let rules = IDTokenRules(issuer: "https://localhost:8443", clientID: "signet-demo"), keys = try signer.keys()
+        let now = Date(timeIntervalSince1970: TimeInterval(Signer.time))
+        let user = try rules.user(in: signer.token(claims: ["nonce": nil]), nonce: nil, keys: keys, now: now)
+        #expect(user == "ayu")
+        let ofASignIn = try signer.token()
+        #expect(throws: SignInError.untrustedIDToken) { _ = try rules.user(in: ofASignIn, nonce: nil, keys: keys, now: now) }
+    }
+
     @Test("is refused if it is signed by another key")
     func otherKey() throws {
         let user = try user(in: Signer().token())
@@ -216,14 +226,20 @@ struct IDTokenTests {
     }
 
     /// Swift finds these two spellings of one letter equal. The standards ask for the same characters.
-    @Test("is refused if a name is only spelled alike")
-    func spelledAlike() throws {
-        let rules = IDTokenRules(issuer: "https://localhost:8443", clientID: "caf\u{E9}")
-        let now = Date(timeIntervalSince1970: TimeInterval(Signer.time))
-        let same = try rules.user(in: signer.token(claims: ["aud": "\"caf\u{E9}\""]), nonce: "nonce-1", keys: signer.keys(), now: now)
+    @Test("is refused if a name in it is only spelled alike", arguments: ["iss", "aud", "nonce", "kid"])
+    func spelledAlike(name: String) throws {
+        let word = "caf\u{E9}", alike = "cafe\u{301}"
+        let rules = IDTokenRules(issuer: name == "iss" ? word : "https://localhost:8443", clientID: name == "aud" ? word : "signet-demo")
+        let keys = try signer.keys(changing: name == "kid" ? ["kid": "\"\(word)\""] : [:])
+        func user(_ spelling: String) throws -> String {
+            let field = [name: "\"\(spelling)\""] as [String: String?]
+            let token = try name == "kid" ? signer.token(header: field) : signer.token(claims: field)
+            return try rules.user(
+                in: token, nonce: name == "nonce" ? word : "nonce-1", keys: keys, now: Date(timeIntervalSince1970: TimeInterval(Signer.time)))
+        }
+        let same = try user(word)
         #expect(same == "ayu")
-        let alike = try signer.token(claims: ["aud": "\"cafe\u{301}\""]), keys = try signer.keys()
-        #expect(throws: SignInError.untrustedIDToken) { _ = try rules.user(in: alike, nonce: "nonce-1", keys: keys, now: now) }
+        #expect(throws: SignInError.untrustedIDToken) { _ = try user(alike) }
     }
 
     @Test("is refused if the server’s key isn’t made for it", arguments: [
