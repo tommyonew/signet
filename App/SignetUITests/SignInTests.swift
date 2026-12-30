@@ -41,14 +41,19 @@ final class SignInTests: XCTestCase {
     /// Types into a field of the page and makes sure that the text arrived. What is typed before the keyboard is up
     /// gets lost, and then the page would refuse the sign-in for the wrong reason.
     private func type(_ text: String, into field: XCUIElement) {
-        field.tap()
-        // With a hardware keyboard there is none on the screen, so its absence is no failure.
-        _ = app.keyboards.firstMatch.waitForExistence(timeout: 10)
-        field.typeText(text)
-        // The page shows a password as dots, so only the length can be compared.
-        let arrived = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value MATCHES %@", ".{\(text.count)}"), object: field)
-        XCTAssertEqual(XCTWaiter().wait(for: [arrived], timeout: 10), .completed, "The page didn’t get what was typed.")
+        for _ in 1...3 {
+            field.tap()
+            // With a hardware keyboard there is none on the screen, so its absence is no failure.
+            _ = app.keyboards.firstMatch.waitForExistence(timeout: 2)
+            field.typeText(text)
+            // The page shows a password as dots, so only the length can be compared.
+            let arrived = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "value MATCHES %@", ".{\(text.count)}"), object: field)
+            if XCTWaiter().wait(for: [arrived], timeout: 5) == .completed { return }
+            // Some of it may have arrived.
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: text.count))
+        }
+        XCTFail("The page didn’t get what was typed.")
     }
 
     func testTheUserSignsInOnTheServersPage() {
