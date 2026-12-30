@@ -22,11 +22,29 @@ if ($child == 0) {
 }
 setpgrp $child, $child;
 
+# Everything that the command started, also what has left its group, as Swift's test program does.
+sub started {
+    my %of;
+    for (`/bin/ps -axo pid=,ppid=`) {
+        my ($pid, $parent) = /(\d+)\s+(\d+)/ or next;
+        push @{ $of{$parent} }, $pid;
+    }
+    my @all = my @new = ($child);
+    while (@new) {
+        @new = map { @{ $of{$_} || [] } } @new;
+        push @all, @new;
+    }
+    return @all;
+}
+
 my $late = 0;
 my $caught = 0;
 my $signal = 'TERM';
+my @known;
 my $stop = sub {
-    kill $signal, -$child;
+    # When a process ends, its children get another parent. So they are looked up before the first signal.
+    @known = started() unless @known;
+    kill $signal, -$child, @known;
     $signal = 'KILL';
     alarm 10;
 };
@@ -49,7 +67,7 @@ if ($late || $caught) {
         last unless kill 0, -$child;
         select undef, undef, undef, 0.1;
     }
-    kill 'KILL', -$child;
+    kill 'KILL', -$child, grep { $_ != $child } @known;
 }
 if ($caught) {
     print STDERR "limit: interrupted: @ARGV\n";

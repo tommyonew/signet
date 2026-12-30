@@ -17,6 +17,26 @@ exec 9>build/setup.lock
 # So a folder that is here now belongs to a run that was killed, and it may hold keys.
 rm -rf build/setup.??????
 : >build/setup.log
+# A pin is the Base64 SHA-256 of the public key with its DER header. This writes one line for each certificate.
+# usage: pins <folder of the certificates> <folder for its own files>
+pins() {
+    local name
+    for name in server next; do
+        ssl x509 -in "$1/$name.pem" -noout -pubkey >"$2/$name.pub" &&
+            ssl pkey -pubin -in "$2/$name.pub" -outform DER -out "$2/$name.der" &&
+            ssl dgst -sha256 -binary -out "$2/$name.hash" "$2/$name.der" &&
+            /usr/bin/base64 -i "$2/$name.hash" || return 1
+    done
+}
+# What the app's build reads. There, two slashes would begin a comment, and a pin can hold them.
+settings() {
+    echo "SIGNET_SLASH = /"
+    echo "SIGNET_PINS = $(paste -sd ' ' "$1" | sed 's#/#$(SIGNET_SLASH)#g')"
+}
+
+new="$(mktemp -d build/setup.XXXXXX)"
+trap 'rm -rf "$new"' EXIT
+
 good() {
     [ -s certs/passphrase ] && [ -s certs/ca.pem ] && [ -s certs/pins ] && [ -s certs/pins.xcconfig ] || return 1
     local name
@@ -26,14 +46,13 @@ good() {
             ssl verify -CAfile certs/ca.pem "certs/$name.pem" >/dev/null &&
             ssl pkcs12 -in "certs/$name.p12" -passin file:certs/passphrase -noout || return 1
     done
+    pins certs "$new" | cmp -s - certs/pins && settings certs/pins | cmp -s - certs/pins.xcconfig
 }
 if good; then
     echo "The certificates in certs/ are still good."
     exit 0
 fi
 
-new="$(mktemp -d build/setup.XXXXXX)"
-trap 'rm -rf "$new"' EXIT
 trap 'echo "make setup failed. See build/setup.log" >&2' ERR
 
 cat >"$new/ca.cnf" <<'END'
@@ -75,17 +94,8 @@ for name in server next other; do
         -passout "file:$new/passphrase" -out "$new/$name.p12"
 done
 
-# A pin is the Base64 SHA-256 of the public key with its DER header.
-for name in server next; do
-    ssl pkey -in "$new/$name.key" -pubout -outform DER -out "$new/$name.der"
-    ssl dgst -sha256 -binary -out "$new/$name.hash" "$new/$name.der"
-    /usr/bin/base64 -i "$new/$name.hash"
-done >"$new/pins"
-# The app's build reads this file. There, two slashes would begin a comment, and a pin can hold them.
-{
-    echo "SIGNET_SLASH = /"
-    echo "SIGNET_PINS = $(paste -sd ' ' "$new/pins" | sed 's#/#$(SIGNET_SLASH)#g')"
-} >"$new/pins.xcconfig"
+pins "$new" "$new" >"$new/pins"
+settings "$new/pins" >"$new/pins.xcconfig"
 
 mkdir -p certs
 kept=(ca.pem passphrase pins pins.xcconfig {server,next,other}.{pem,p12})
