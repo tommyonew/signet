@@ -15,7 +15,8 @@ check() {
     local name="$1" log="$2" wanted="$3" told
     shift 3
     printf "$log" >"$place/log"
-    told="$(PATH="$PWD/$place:$PATH" scripts/limit 2 scripts/attach-when-asked "$place/log" "$@" 2>/dev/null)" || true
+    # The script goes on waiting until it finds a request, so only a log without one takes the whole time.
+    told="$(PATH="$PWD/$place:$PATH" scripts/limit "$([ -n "$wanted" ] && echo 20 || echo 2)" scripts/attach-when-asked "$place/log" "$@" 2>/dev/null)" || true
     # An empty text is part of every other one, so it is compared as a whole.
     if { [ -n "$wanted" ] && [[ "$told" == *"$wanted"* ]]; } || [ "$told" = "$wanted" ]; then
         passed=$((passed + 1))
@@ -25,8 +26,10 @@ check() {
     exit 1
 }
 
-check "a log of the simulator" 'one line\nDEBUGGER WANTED 41\nanother\n' '--attach-pid 41 '
-check "a log of an iPhone" 'one line\r\nDEBUGGER WANTED 42\r\nanother\r\n' 'attach --pid 42 ' made-up-id
-check "the id of the iPhone" 'DEBUGGER WANTED 43\r\n' 'device select made-up-id ' made-up-id
-check "a log without a request" 'DEBUGGER WANTED\nDEBUGGER WANTED 4x\nNO DEBUGGER WANTED 44\n' ''
+check "a log of the simulator" 'one line\nDEBUGGER WANTED 41.\nanother\n' '--attach-pid 41 '
+check "a log of an iPhone" 'one line\r\nDEBUGGER WANTED 42.\r\nanother\r\n' 'attach --pid 42 ' made-up-id
+check "the id of the iPhone" 'DEBUGGER WANTED 43.\r\n' 'device select made-up-id ' made-up-id
+check "a log without a request" 'DEBUGGER WANTED\nDEBUGGER WANTED 4x.\nNO DEBUGGER WANTED 44.\n' ''
+# The number may be longer, and another process would get the debugger.
+check "a log that isn't written to its end" 'DEBUGGER WANTED 4' ''
 echo "$passed script checks passed on this Mac"

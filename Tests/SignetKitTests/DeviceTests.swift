@@ -196,6 +196,8 @@ struct DeviceTests {
         #expect(answer.status == 200)
         let tokens = await once.asked.map(\.authorization)
         #expect(tokens == ["Bearer access-1", "Bearer access-2"])
+        let reports = await once.asked.map(\.device)
+        #expect(reports == Array(repeating: "files=no; sandbox=no; libraries=no; debugger=no", count: 2))
 
         // It doesn't try for ever.
         let never = TransferServer(.tooOld), session = try await signIn(never)
