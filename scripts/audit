@@ -26,6 +26,8 @@ fail() {
 build() {
     local from="$1" scheme="$2" log="$3"
     shift 3
+    # Otherwise a build that has nothing to do would leave an old app here.
+    rm -rf "$from/$products/$scheme.app" "$from/$products/$scheme.app.dSYM"
     scripts/limit "$limit" xcodebuild build -project "$from/App/Signet.xcodeproj" -scheme "$scheme" -configuration Release \
         -destination 'generic/platform=iOS' -derivedDataPath "$from/build/DerivedData" CODE_SIGNING_ALLOWED=NO "$@" >"$log" 2>&1 ||
         fail "the build of $scheme stopped" "$log"

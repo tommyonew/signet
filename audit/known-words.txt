@@ -1,0 +1,13 @@
+# Every other word in the file of the device checks, Sources/SignetData/DeviceReadings.swift. The app may hold these. A new
+# word there stops `scripts/scramble`: put it here if it tells nobody what is checked, and else into protected-words.txt.
+
+# Swift
+Self _ default else endif false func guard if import in init let nil package return static struct true try var
+# What it imports, and the conditions of the build
+DEBUG Darwin Foundation MachO SignetDomain iOS os simulator targetEnvironment
+# Calls of the system and of Foundation
+Bool CTL_KERN Data FileManager KERN_PROC KERN_PROC_PID MemoryLayout P_TRACED String UInt32 URL UUID _dyld_get_image_name _dyld_image_count
+appending at atPath cString contains count fileExists filePath getpid kinfo_proc kp_proc lowercased map options p_flag
+removeItem stride sysctl to uuidString withoutOverwriting write
+# Names inside a function, which the finished app doesn't keep
+answer number path place question size
