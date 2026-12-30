@@ -13,9 +13,20 @@ private actor TransferServer {
     private(set) var asked: [(authorization: String?, device: String?)] = []
     private(set) var paths: [String] = []
     private var number = 1
-    private var answer: Answer
+    private let answer: Answer
+    /// So many requests are refused, and only after all of them have come. The last one of them is refused when another one
+    /// has used the new token already.
+    private let refused: Int
 
-    init(_ answer: Answer) { self.answer = answer }
+    init(_ answer: Answer, refused: Int = 0) {
+        self.answer = answer
+        self.refused = refused
+    }
+
+    /// Waits for five seconds at most, so that a broken library fails a test and doesn't hang it.
+    private func wait(until isDone: () -> Bool) async throws {
+        for _ in 1...500 where !isDone() { try await Task.sleep(for: .milliseconds(10)) }
+    }
 
     func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
         let address = try #require(request.url)
@@ -29,6 +40,12 @@ private actor TransferServer {
             return try reply(200, #"{"access_token":"access-\#(number)","refresh_token":"refresh-\#(number)","id_token":"ayu","token_type":"Bearer","expires_in":300}"#)
         }
         asked.append((request.value(forHTTPHeaderField: "Authorization"), request.value(forHTTPHeaderField: "Signet-Device")))
+        let place = asked.count
+        if place <= refused {
+            try await wait { asked.count >= refused }
+            if place == refused { try await wait { asked.contains { $0.authorization == "Bearer access-2" } } }
+            return try reply(401, #"{"error":"invalid_token"}"#)
+        }
         switch answer {
         case .done: return try reply(200, "done")
         case .tooOldOnce where number > 1: return try reply(200, "done")
@@ -45,12 +62,15 @@ private actor SlowPhone: ItemStore {
     private let phone: ModelPhone
     private var isHeldUp = false
     private var removal: CheckedContinuation<Void, Never>?
-    private var watcher: CheckedContinuation<Void, Never>?
 
     init(_ phone: ModelPhone) { self.phone = phone }
 
     func holdsUpTheNextRemoval() { isHeldUp = true }
-    func isRemoving() async { if removal == nil { await withCheckedContinuation { watcher = $0 } } }
+    /// Waits until something is being deleted, for five seconds at most.
+    func isRemoving() async throws -> Bool {
+        for _ in 1...500 where removal == nil { try await Task.sleep(for: .milliseconds(10)) }
+        return removal != nil
+    }
     func goesOn() {
         removal?.resume()
         removal = nil
@@ -63,11 +83,7 @@ private actor SlowPhone: ItemStore {
     func remove(_ name: String) async throws(ItemError) {
         if isHeldUp {
             isHeldUp = false
-            await withCheckedContinuation {
-                removal = $0
-                watcher?.resume()
-                watcher = nil
-            }
+            await withCheckedContinuation { removal = $0 }
         }
         await phone.remove(name)
     }
@@ -156,9 +172,10 @@ struct DeviceTests {
         #expect(count == 2)
     }
 
-    @Test("fetches one new access token when ten requests are refused at once")
+    /// The tenth refusal comes when the new token is there already.
+    @Test("fetches one new access token when ten requests are refused")
     func tenAtOnce() async throws {
-        let server = TransferServer(.tooOldOnce), session = try await signIn(server), request = try transfer()
+        let server = TransferServer(.done, refused: 10), session = try await signIn(server), request = try transfer()
         let statuses = try await withThrowingTaskGroup(of: Int.self) { group in
             for _ in 1...10 { group.addTask { try await session.send(request).status } }
             var statuses: [Int] = []
@@ -184,7 +201,7 @@ struct DeviceTests {
         let ending = Task { () -> SignInError? in
             do throws(SignInError) { _ = try await old.send(request); return nil } catch { return error }
         }
-        await slow.isRemoving()
+        try #require(await slow.isRemoving())
         let next = Task { try await client.signIn { _, _ in answer } }
         // Time enough for a sign-in that doesn't wait.
         try await Task.sleep(for: .milliseconds(200))
