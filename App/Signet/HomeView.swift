@@ -13,6 +13,9 @@ struct HomeView: View {
 
     @Environment(\.webAuthenticationSession) private var browser
     @State private var step = Step.starting
+    /// What became of the sensitive action.
+    @State private var result = ""
+    @State private var isTransferring = false
 
     /// One for as long as the app runs, also when SwiftUI makes this view again.
     private static let client = SignetClient(settings: .demo)
@@ -30,6 +33,14 @@ struct HomeView: View {
             switch step {
             case .signedIn(let session), .unlocked(let session):
                 Text("User: \(session.user)")
+                Button("Transfer") { transfer(in: session) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(isTransferring)
+                if !result.isEmpty {
+                    Text(result)
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("result")
+                }
                 signOutButton
             case .starting, .signingIn, .unlocking:
                 ProgressView()
@@ -51,12 +62,20 @@ struct HomeView: View {
 
     private var signOutButton: some View {
         Button("Sign out") {
+            step = .starting
             run { () throws(SignInError) in
                 try await client.signOut()
                 return .signedOut
             }
         }
         .buttonStyle(.bordered)
+    }
+
+    private var isSignedIn: Bool {
+        switch step {
+        case .signedIn, .unlocked: true
+        default: false
+        }
     }
 
     private var message: String {
@@ -77,6 +96,7 @@ struct HomeView: View {
     }
 
     private func signIn() {
+        result = ""
         step = .signingIn
         run { () throws(SignInError) in .signedIn(try await client.signIn(with: browser)) }
     }
@@ -85,6 +105,25 @@ struct HomeView: View {
         step = .unlocking
         run { () throws(SignInError) in
             .unlocked(try await client.unlock(reason: "Opens your saved sign-in."))
+        }
+    }
+
+    /// The library reports what it saw on this phone, and the server decides.
+    private func transfer(in session: Session) {
+        guard let request = URLRequest.transfer else { return }
+        result = ""
+        isTransferring = true
+        Task {
+            defer { isTransferring = false }
+            do throws(SignInError) {
+                let status = try await session.send(request).status
+                result = status == 200 ? "The server did it. No money moved, because this is a test." : "The server didn’t do it (\(status))."
+            } catch {
+                // If the user is signing out, that is why the session ended.
+                guard isSignedIn else { return }
+                result = error.message
+                if error.endsTheSession { step = .failed(error, isStored: await client.hasStoredSignIn) }
+            }
         }
     }
 
