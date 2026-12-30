@@ -453,18 +453,23 @@ struct RefreshTests {
 
     @Test("opens in a later start of the app with new tokens, and says whose it is")
     func unlock() async throws {
-        let server = RotatingServer()
-        _ = try await signIn(client(server))
-        let later = client(server)
-        // Two taps ask once, and use the stored token once.
-        let calls = (0..<2).map { _ in Task { try await later.unlock(reason: "Test") } }
-        for call in calls {
+        let server = RotatingServer(), phone = SlowPhone()
+        _ = try await signIn(client(server, phone: phone))
+        let later = client(server, phone: phone)
+        // Two taps ask once, and use the stored token once. The second one comes while the phone still asks.
+        await phone.hold(.open)
+        let first = Task { try await later.unlock(reason: "Test") }
+        await wait { await phone.isBusy }
+        let second = Task { try await later.unlock(reason: "Test") }
+        await settle()
+        await phone.letGo()
+        for call in [first, second] {
             let session = try await call.value
             #expect(session.user == "ayu")
             let token = try await session.accessToken()
             #expect(token == "access-2")
         }
-        let asked = await server.asked, questions = await phone.questions.count, contents = await phone.contents
+        let asked = await server.asked, questions = await phone.phone.questions.count, contents = await phone.phone.contents
         #expect(asked == ["refresh-1"])
         #expect(questions == 1)
         #expect(contents == ["refresh-2"])
