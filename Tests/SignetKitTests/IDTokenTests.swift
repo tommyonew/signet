@@ -277,7 +277,7 @@ struct CheckedSignInTests {
     private let now = Int(Date().timeIntervalSince1970)
 
     private func signIn(_ server: SigningServer) async throws -> Session {
-        try await SignetClient(settings: .test, newValues: { .madeUp }, send: server.send).signIn { _, _ in
+        try await SignetClient(settings: .test, newValues: { .madeUp }, vault: .test, send: server.send).signIn { _, _ in
             try #require(URL(string: "io.github.tommyonew.signet:/callback?code=code-1&state=state-1"))
         }
     }
