@@ -1,7 +1,9 @@
 #!/bin/bash
-# Makes every attack on the library, in the drill build of the app on one
-# simulator, against the test server on this Mac. Each attack is made twice:
-# the library must refuse it, and a weakened version must not.
+# Makes every attack on the library. D1 to D7 run in the drill build of the app
+# on one simulator, against the test server on this Mac. D8 searches the build
+# for an iPhone. Each attack is made twice: the library must refuse it, and a
+# weakened version must not. The app is built from the scrambled sources, as one
+# that ships.
 # The full logs are in build/.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -17,11 +19,13 @@ D4 a spent refresh token
 D5 a new face
 D6 signs of a jailbreak
 D6 no report
-D7 a debugger"
+D7 a debugger
+D8 the names of the checks"
 # How the lines of the report start.
 report='^(D[0-9]+  |    )'
 simulator="${SIMULATOR:-iPhone 17}"
 app=io.github.tommyonew.signet.drill
+copy=build/scrambled
 
 fail() {
     grep -hE 'error:|\*\* .* FAILED|^limit:' "$2" | sort -u | head -40 >&2 || tail -20 "$2" | grep -vE "$report" >&2 || true
@@ -36,9 +40,10 @@ scripts/simulator-ready "$id" >build/boot.log 2>&1 &
 boot=$!
 built=0
 {
-    scripts/limit "${BUILD_LIMIT:-600}" xcodebuild build \
-        -project App/Signet.xcodeproj -scheme SignetDrill -configuration Release \
-        -destination "platform=iOS Simulator,id=$id" -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES &&
+    scripts/limit 120 scripts/scramble "$copy" &&
+        scripts/limit "${BUILD_LIMIT:-600}" xcodebuild build \
+            -project "$copy/App/Signet.xcodeproj" -scheme SignetDrill -configuration Release \
+            -destination "platform=iOS Simulator,id=$id" -derivedDataPath "$copy/build/DerivedData" ONLY_ACTIVE_ARCH=YES &&
         scripts/limit "${BUILD_LIMIT:-600}" swift build --package-path Server --product signet-server
 } >build/drill-build.log 2>&1 || built=$?
 booted=0
@@ -46,7 +51,7 @@ wait "$boot" || booted=$?
 [ "$built" -eq 0 ] || fail "a build stopped with $built" build/drill-build.log
 [ "$booted" -eq 0 ] || fail "the simulator did not start ($booted)" build/boot.log
 
-scripts/limit 120 xcrun simctl install "$id" build/DerivedData/Build/Products/Release-iphonesimulator/SignetDrill.app \
+scripts/limit 120 xcrun simctl install "$id" "$copy/build/DerivedData/Build/Products/Release-iphonesimulator/SignetDrill.app" \
     >build/drill.log 2>&1 || fail "the drill build could not be installed" build/drill.log
 # D7 needs a debugger on the running app. The app says when, and the debugger ends with it.
 scripts/limit "${DRILL_LIMIT:-300}" scripts/attach-when-asked build/drill.log >build/debugger.log 2>&1 &
@@ -58,11 +63,14 @@ scripts/with-server --for-drills scripts/limit "${DRILL_LIMIT:-300}" xcrun simct
 scripts/limit 30 xcrun simctl terminate "$id" "$app" >/dev/null 2>&1 || true
 
 grep -E "$report" build/drill.log || true
-passed="$(sed -nE 's/^RESULT (D[0-9]+ .*): passed$/\1/p' build/drill.log)"
-if [ "$ran" -ne 0 ] || [ "$passed" != "$wanted" ]; then
+searched=0
+scripts/audit >build/audit.log 2>&1 || searched=$?
+grep -v '^RESULT' build/audit.log || true
+passed="$(sed -nE 's/^RESULT (D[0-9]+ .*): passed$/\1/p' build/drill.log build/audit.log)"
+if [ "$ran" -ne 0 ] || [ "$searched" -ne 0 ] || [ "$passed" != "$wanted" ]; then
     missing="$(grep -vxF -- "$passed" <<<"$wanted" | paste -sd ',' - | sed 's/,/, /g')" || true
     [[ "$missing" != *D7* ]] || missing="$missing, and what the debugger said is in build/debugger.log"
-    fail "not refused, or without a good control: ${missing:-nothing on the list in scripts/drill, so the list is wrong} (simctl ended with $ran)" build/drill.log
+    fail "not refused, or without a good control: ${missing:-nothing on the list in scripts/drill, so the list is wrong} (simctl ended with $ran, and make audit with $searched)" build/drill.log
 fi
-echo "$(cut -d ' ' -f 1 <<<"$wanted" | sort -u | wc -l | tr -d ' ') of 8 drills are built, and all $(wc -l <<<"$wanted" | tr -d ' ') attacks were refused in the release build, on the $simulator simulator, iOS $(scripts/limit 60 xcrun simctl list devices --json |
+echo "$(cut -d ' ' -f 1 <<<"$wanted" | sort -u | wc -l | tr -d ' ') of 8 drills are built, and all $(wc -l <<<"$wanted" | tr -d ' ') attacks were refused in the release build: D8 in the one for an iPhone, the others on the $simulator simulator, iOS $(scripts/limit 60 xcrun simctl list devices --json |
     jq -r --arg id "$id" '.devices | to_entries[] | select(any(.value[]; .udid == $id)) | .key | split("iOS-")[1] | gsub("-"; ".")')"

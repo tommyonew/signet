@@ -33,13 +33,23 @@ read -r id identifier phone <<<"$phone"
 
 if [ "$half" != --open-after-new-face ]; then
     [ -n "${TEAM:-}" ] || { echo "Set TEAM to the id of your developer team." >&2; exit 2; }
+    # The app is built from the scrambled sources, as one that ships.
+    copy=build/scrambled
+    scripts/setup >/dev/null
+    scripts/limit 120 scripts/scramble "$copy" >build/iphone-build.log 2>&1 ||
+        fail "the sources could not be scrambled" build/iphone-build.log
     scripts/limit "${BUILD_LIMIT:-600}" xcodebuild build \
-        -project App/Signet.xcodeproj -scheme SignetDrill -configuration Release \
-        -destination "platform=iOS,id=$id" -derivedDataPath build/DerivedData \
+        -project "$copy/App/Signet.xcodeproj" -scheme SignetDrill -configuration Release \
+        -destination "platform=iOS,id=$id" -derivedDataPath "$copy/build/DerivedData" \
         -allowProvisioningUpdates DEVELOPMENT_TEAM="$TEAM" >build/iphone-build.log 2>&1 ||
         fail "the build stopped" build/iphone-build.log
-    scripts/limit 180 xcrun devicectl device install app --device "$id" \
-        build/DerivedData/Build/Products/Release-iphoneos/SignetDrill.app >build/iphone.log 2>&1 ||
+    built="$copy/build/DerivedData/Build/Products/Release-iphoneos/SignetDrill.app"
+    # iOS lets a debugger into an app only with this permission. The developer profile gives it, and a store build has none.
+    if [ "$half" = --watch-for-debugger ] &&
+        [ "$(codesign -d --entitlements - --xml "$built" 2>/dev/null | plutil -extract get-task-allow raw - 2>/dev/null)" != true ]; then
+        fail "the app was signed without get-task-allow, so no debugger may attach to it" build/iphone-build.log
+    fi
+    scripts/limit 180 xcrun devicectl device install app --device "$id" "$built" >build/iphone.log 2>&1 ||
         fail "the drill build could not be installed" build/iphone.log
 fi
 if [ "$half" = --watch-for-debugger ]; then
