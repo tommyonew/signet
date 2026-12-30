@@ -84,19 +84,22 @@ final class SignInTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["User: ayu"].exists)
     }
 
-    /// The simulator's Keychain never asks for a face, so this shows only that the sign-in is stored and found again.
+    /// The simulator's Keychain never asks for a face, so this shows only that the sign-in is stored and found again. The
+    /// second restart opens the token that the first one stored: the older one is spent, and the server would refuse it.
     func testTheSignInIsStillThereAfterARestart() {
         openPage()
         fill(password: "made-up-1")
         XCTAssertTrue(app.staticTexts["You are signed in."].waitForExistence(timeout: 30))
 
-        app.terminate()
-        app.launch()
-        XCTAssertTrue(app.staticTexts["Your sign-in is saved on this iPhone."].waitForExistence(timeout: 10))
-        app.buttons["Unlock"].tap()
-        XCTAssertTrue(app.staticTexts["Your saved sign-in is open."].waitForExistence(timeout: 30))
-        // The phone doesn't store the name. It comes from the server, with the new tokens.
-        XCTAssertTrue(app.staticTexts["User: ayu"].exists)
+        for _ in 1...2 {
+            app.terminate()
+            app.launch()
+            XCTAssertTrue(app.staticTexts["Your sign-in is saved on this iPhone."].waitForExistence(timeout: 10))
+            app.buttons["Unlock"].tap()
+            XCTAssertTrue(app.staticTexts["Your saved sign-in is open."].waitForExistence(timeout: 30))
+            // The phone doesn't store the name. It comes from the server, with the new tokens.
+            XCTAssertTrue(app.staticTexts["User: ayu"].exists)
+        }
 
         app.buttons["Sign out"].tap()
         XCTAssertTrue(app.staticTexts["You are signed out."].waitForExistence(timeout: 10))
