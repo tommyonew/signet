@@ -9,7 +9,8 @@ package actor TokenKeeper: Hidden {
     private let request: TokenRequest
     private let reader: any IDTokenReader
     private let vault: Vault
-    private var isStored: Bool
+    /// Whether the phone keeps the refresh token.
+    package private(set) var isStored: Bool
     private var refresh: Task<Result<Tokens, SignInError>, Never>?
     /// Why the session is over. Then no token leaves this object any more.
     private var end: SignInError?
@@ -44,7 +45,7 @@ package actor TokenKeeper: Hidden {
     /// An access token that is still good for a while.
     package func accessToken() async throws(SignInError) -> String {
         if let end { throw end }
-        guard refresh != nil || .now >= tooOld else { return tokens.access }
+        guard .now >= tooOld else { return tokens.access }
         return try await newTokens().access
     }
 
@@ -57,7 +58,7 @@ package actor TokenKeeper: Hidden {
         return try await running.value.get()
     }
 
-    /// Ends the session here. When this returns, a refresh that was going on can't store anything any more.
+    /// Ends the session here. A refresh that is going on gives up, and when this returns, it can't store anything any more.
     package func finish() async {
         end = end ?? .sessionEnded
         refresh?.cancel()
@@ -68,7 +69,6 @@ package actor TokenKeeper: Hidden {
         defer { refresh = nil }
         do throws(SignInError) {
             let new = try await request.tokens(refreshing: tokens.refresh)
-            if let end { throw end }
             // The old refresh token is spent now, so the new one is taken over even if the server's keys can't be reached
             // for the check below. The access token isn't handed out then, and the next call tries again.
             tokens = new
@@ -83,7 +83,8 @@ package actor TokenKeeper: Hidden {
             return .success(new)
         } catch {
             await close(because: error)
-            return .failure(error)
+            // A sign-out cancels the request, but whoever waits here has to know that the session is over.
+            return .failure(end ?? error)
         }
     }
 

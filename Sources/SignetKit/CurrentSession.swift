@@ -1,40 +1,86 @@
 import SignetData
 import SignetDomain
 
-/// The one session that a client has at a time. Two of them could store their tokens over each other.
+/// The one session that a client has at a time. Two of them could store their tokens over each other. So sign-ins,
+/// sign-outs and unlocks take turns, and only the one whose turn it is changes the vault or the session.
 actor CurrentSession {
+    private let vault: Vault
     private var keeper: TokenKeeper?
     private var unlocking: Task<Result<Session, SignInError>, Never>?
+    private var isTaken = false
+    private var line: [CheckedContinuation<Void, Never>] = []
+    /// How many sign-ins and sign-outs wait for their turn.
+    private var changes = 0
 
-    /// Ends the session, if there is one. Afterwards nothing of it can change the vault.
-    func end() async {
-        let old = keeper
-        keeper = nil
-        await old?.finish()
+    init(vault: Vault) { self.vault = vault }
+
+    /// Stores a new sign-in in the place of the one before it, and begins its session.
+    func begin(storing token: String, _ begin: @Sendable (_ isStored: Bool) -> TokenKeeper) async throws(SignInError) -> TokenKeeper {
+        await endInTurn()
+        defer { passTurn() }
+        let new = begin(try await vault.keep(token))
+        keeper = new
+        return new
     }
 
-    func begin(_ new: TokenKeeper) { keeper = new }
+    /// Ends the session, if there is one, and forgets the stored sign-in.
+    func end() async throws(SignInError) {
+        await endInTurn()
+        defer { passTurn() }
+        try await vault.forget()
+    }
 
     /// Opens the stored sign-in. Whoever asks while the phone waits for a face gets the same session.
-    func unlock(_ vault: Vault, reason: String, begin: @escaping @Sendable (String) -> TokenKeeper) async throws(SignInError) -> Session {
-        let running = unlocking ?? Task { await open(vault, reason: reason, begin: begin) }
+    func unlock(reason: String, _ begin: @escaping @Sendable (_ token: String) -> TokenKeeper) async throws(SignInError) -> Session {
+        let running = unlocking ?? Task { await open(reason: reason, begin) }
         unlocking = running
         return try await running.value.get()
     }
 
-    private func open(_ vault: Vault, reason: String, begin: @Sendable (String) -> TokenKeeper) async -> Result<Session, SignInError> {
-        defer { unlocking = nil }
+    private func open(reason: String, _ begin: @Sendable (_ token: String) -> TokenKeeper) async -> Result<Session, SignInError> {
+        await takeTurn()
+        defer {
+            unlocking = nil
+            passTurn()
+        }
         do throws(SignInError) {
             let token = try await vault.token(reason: reason)
             // If the session is still running, its token is this one or a newer one, so it goes on.
-            let current: TokenKeeper
-            if let keeper, await !keeper.isOver { current = keeper } else { current = begin(token) }
+            let running = await keeper?.isOver == false ? keeper : nil
+            // The user has signed out, or signed in again, while the phone waited for a face.
+            guard changes == 0 else { throw .sessionEnded }
+            let current = running ?? begin(token)
             keeper = current
             if await current.user == nil { try await current.newTokens() }
-            guard let user = await current.user else { return .failure(.sessionEnded) }
-            return .success(Session(user: user, isKept: true, keeper: current))
+            guard let user = await current.user else { throw .sessionEnded }
+            return await .success(Session(user: user, isKept: current.isStored, keeper: current))
         } catch {
             return .failure(error)
         }
+    }
+
+    // MARK: Turns
+
+    /// Takes the turn and ends the session. Afterwards nothing of that session can change the vault.
+    private func endInTurn() async {
+        changes += 1
+        // A refresh that is going on gives up now, also the one of an unlock. A slow server must not hold up a sign-out.
+        await keeper?.finish()
+        await takeTurn()
+        changes -= 1
+        await keeper?.finish()
+        keeper = nil
+    }
+
+    private func takeTurn() async {
+        guard isTaken else {
+            isTaken = true
+            return
+        }
+        await withCheckedContinuation { line.append($0) }
+    }
+
+    private func passTurn() {
+        if line.isEmpty { isTaken = false } else { line.removeFirst().resume() }
     }
 }

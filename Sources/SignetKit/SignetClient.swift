@@ -38,7 +38,7 @@ public struct SignetClient: Sendable {
     package let reader: any IDTokenReader
     package let vault: Vault
     private let send: HTTPS.Send
-    private let current = CurrentSession()
+    private let current: CurrentSession
 
     /// Keeps the sign-in in the Keychain, behind Face ID or Touch ID. For Face ID, the app's `Info.plist` must say why, under
     /// `NSFaceIDUsageDescription`.
@@ -56,6 +56,7 @@ public struct SignetClient: Sendable {
         self.reader = reader ?? IDTokenCheck(settings: settings, send: send)
         self.vault = vault
         self.send = send
+        current = CurrentSession(vault: vault)
     }
 
     /// Opens the sign-in page in the system's browser and waits until the user has signed in.
@@ -87,11 +88,10 @@ public struct SignetClient: Sendable {
         let tokens = try await request.tokens(for: code, proof: attempt.values.proof)
         let user = try await reader.user(in: tokens.id, nonce: attempt.values.nonce)
         // Only now is it clear who signed in, so nothing is stored before.
-        await current.end()
-        let isKept = try await vault.keep(tokens.refresh)
-        let keeper = TokenKeeper(tokens: tokens, user: user, isStored: isKept, request: request, reader: reader, vault: vault)
-        await current.begin(keeper)
-        return Session(user: user, isKept: isKept, keeper: keeper)
+        let keeper = try await current.begin(storing: tokens.refresh) { [request, reader, vault] in
+            TokenKeeper(tokens: tokens, user: user, isStored: $0, request: request, reader: reader, vault: vault)
+        }
+        return await Session(user: user, isKept: keeper.isStored, keeper: keeper)
     }
 
     private var request: TokenRequest { TokenRequest(settings: settings, send: send) }
@@ -104,14 +104,13 @@ public struct SignetClient: Sendable {
     /// Opens the stored sign-in with a face or finger that was enrolled when the user signed in, and fetches new tokens.
     /// - Parameter reason: tells the user why the phone asks. It should be short and not name the app.
     public func unlock(reason: String) async throws(SignInError) -> Session {
-        try await current.unlock(vault, reason: reason) { [request, reader, vault] in
+        try await current.unlock(reason: reason) { [request, reader, vault] in
             TokenKeeper(stored: $0, request: request, reader: reader, vault: vault)
         }
     }
 
     /// Ends the session in the app and forgets the stored sign-in.
     public func signOut() async throws(SignInError) {
-        await current.end()
-        try await vault.forget()
+        try await current.end()
     }
 }

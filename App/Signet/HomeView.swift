@@ -64,13 +64,16 @@ struct HomeView: View {
         case .starting: ""
         case .signedOut: "You are signed out."
         case .signingIn: "Waiting for the sign-in page."
-        case .signedIn(let session):
-            session.isKept ? "You are signed in." : "You are signed in. This iPhone couldn’t save your sign-in. Please check that it has a passcode and Face ID or Touch ID."
+        case .signedIn(let session): "You are signed in." + warning(for: session)
         case .locked: "Your sign-in is saved on this iPhone."
         case .unlocking: "Waiting for Face ID or Touch ID."
-        case .unlocked: "Your saved sign-in is open."
+        case .unlocked(let session): "Your saved sign-in is open." + warning(for: session)
         case .failed(let error, _): error.message
         }
+    }
+
+    private func warning(for session: Session) -> String {
+        session.isKept ? "" : " This iPhone couldn’t save your sign-in for the next time. Please check that it has a passcode and Face ID or Touch ID."
     }
 
     private func signIn() {
