@@ -9,7 +9,7 @@ mkdir -p build
 
 place="$(mktemp -d build/script-tests.XXXXXX)"
 trap 'rm -rf "$place"' EXIT
-printf '#!/bin/bash\necho "$@"\n' >"$place/xcrun"
+printf '#!/bin/bash\necho "$@"\n[ ! -p /dev/stdin ] || echo "Its input stays open."\n' >"$place/xcrun"
 chmod +x "$place/xcrun"
 passed=0
 
@@ -40,6 +40,16 @@ check "a log of the simulator" 'one line\nDEBUGGER WANTED 41.\nanother\n' '--att
 check "a log of an iPhone" 'one line\r\nDEBUGGER WANTED 42.\r\nanother\r\n' 'attach --pid 42 ' made-up-id made-up-app
 check "the id of the iPhone" 'DEBUGGER WANTED 43.\r\n' 'device select made-up-id ' made-up-id made-up-app
 check "a log without a request" 'DEBUGGER WANTED\nDEBUGGER WANTED 4x.\nNO DEBUGGER WANTED 44.\n' ''
+# On an iPhone, the debugger attaches while it reads its next command. So it must not end after the last one, and only a
+# hook lets the app go on. It reads all symbols from the phone, for many minutes, unless its target exists before.
+check "a debugger that stays" 'DEBUGGER WANTED 45.\r\n' 'Its input stays open.' made-up-id made-up-app
+check "an iPhone's symbols" 'DEBUGGER WANTED 45.\r\n' 'settings set target.preload-symbols false --one-line settings set target.memory-module-load-level minimal --one-line target create --no-dependents "made-up-app" ' made-up-id made-up-app
+check "an app that goes on" 'DEBUGGER WANTED 45.\r\n' "target stop-hook add --auto-continue true --one-liner 'process status' --one-line device process attach --pid 45 " made-up-id made-up-app
+if PATH="$PWD/$place:$PATH" scripts/limit 2 scripts/attach-when-asked "$place/log" made-up-id 2>/dev/null | grep -q attach; then
+    echo "error: an iPhone without the app's file: the debugger came" >&2
+    exit 1
+fi
+passed=$((passed + 1))
 # The number may be longer, and another process would get the debugger.
 check "a log that isn't written to its end" 'DEBUGGER WANTED 4' ''
 # scripts/scramble has to stop when a check could stay readable. Each of these begins with a small tree that is right.
@@ -301,12 +311,13 @@ cut="$place/cut"
 mkdir -p "$cut/scripts" "$cut/Server/.build/debug"
 printf '#!/bin/bash\nshift\nexec "$@"\n' >"$cut/scripts/limit"
 chmod +x "$cut/scripts/limit"
-for name in audit setup with-server; do
+for name in audit setup with-server drill-iphone; do
     sed '/^trap .* EXIT$/q' "scripts/$name" >"$cut/scripts/$name"
     grep -q '^trap .* EXIT$' "$cut/scripts/$name" || { echo "error: scripts/$name has no clean-up at the end any more" >&2; exit 1; }
     printf '%s\n' 'echo "${nothing:-a quote that isn'"'"'t closed}"' >>"$cut/scripts/$name"
     chmod +x "$cut/scripts/$name"
-    if "$cut/scripts/$name" true >"$place/said" 2>&1; then echo "error: scripts/$name breaks off and ends well" >&2; exit 1; fi
+    # The stand-in for xcrun keeps the copy away from a real iPhone.
+    if TEAM=made-up PATH="$PWD/$place:$PATH" "$cut/scripts/$name" "$([ "$name" = drill-iphone ] && echo debugger || echo true)" >"$place/said" 2>&1; then echo "error: scripts/$name breaks off and ends well" >&2; exit 1; fi
     grep -q 'unexpected EOF' "$place/said" || { echo "error: scripts/$name didn't break off where it should: $(cat "$place/said")" >&2; exit 1; }
     passed=$((passed + 1))
 done
