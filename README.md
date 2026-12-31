@@ -2,7 +2,7 @@
 
 Signet is a small iOS sign-in library with a demo app. It proves its security by attacking itself: `make drill` runs eight drills with twelve attacks and shows that each attack is refused.
 
-**Where it stands:** the demo app signs a user in on the page of a test server and keeps the sign-in behind Face ID or Touch ID. A stored sign-in opens with new tokens from the server. The library talks only to a server whose key it knows. It tells the server what it saw on the phone, and the server decides what the phone may do. All twelve attacks are refused: those of D1 to D7 on the simulator, and the one of D8 in the build for an iPhone. D5 and D7 also need a run on a real iPhone and aren’t proven there.
+**Where it stands:** the demo app signs a user in on the page of a test server and keeps the sign-in behind Face ID or Touch ID. A stored sign-in opens with new tokens from the server. The library talks only to a server whose key it knows. It tells the server what it saw on the phone, and the server decides what the phone may do. All twelve attacks are refused: those of D1 to D7 on the simulator, and the one of D8 in the build for an iPhone. D7 also passed on a real iPhone. D5 still needs a run on one and isn’t proven there.
 
 ## Try it
 
