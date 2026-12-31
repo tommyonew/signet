@@ -403,7 +403,8 @@ grep -q 'target create --no-dependents "build/scrambled/.*/SignetDrill.app/Signe
     { echo "error: D7 on an iPhone: the debugger was told: $(grep lldb "$phone/told")" >&2; exit 1; }
 for _ in $(seq 50); do kill -0 "$(cat "$phone/debugger")" 2>/dev/null || break; sleep 0.1; done
 if kill -0 "$(cat "$phone/debugger")" 2>/dev/null; then echo "error: D7 on an iPhone: the debugger is still there" >&2; exit 1; fi
-passed=$((passed + 2))
+if [ -n "$(find "$phone/build" -type p)" ]; then echo "error: D7 on an iPhone: the debugger's input is still in build" >&2; exit 1; fi
+passed=$((passed + 3))
 attack "D7 on an iPhone, when the library doesn't see the debugger" debugger 'RESULT failed\r\n' 1 "this part did not pass"
 attack "D7 on an iPhone, when the app breaks off" debugger '' 1 "this part did not pass"
 attack "the first half of D5" save 'RESULT passed\r\n' 0 "Now add a face"
