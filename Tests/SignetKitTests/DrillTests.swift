@@ -31,6 +31,8 @@ struct DrillTests {
     func verdicts() {
         #expect(Self.report([(.refused, .succeeded)]).verdict == "Passed. Every attack was refused, and every control succeeded.")
         #expect(Self.report([(.refused, .succeeded), (.succeeded, .succeeded)]).verdict.hasPrefix("Not refused."))
+        // In D4 and D6 the server is the defence, so it may not be the library that failed.
+        #expect(Self.report([(.succeeded, .succeeded)]).verdict == "Not refused. An attack got through.")
         #expect(Self.report([(.refused, .refused)]).verdict.hasPrefix("Proves nothing."))
         #expect(Self.report([(.unclear("made up"), .succeeded)]).verdict.hasPrefix("Proves nothing."))
         #expect(Self.report([(.refused, .unclear("made up"))]).verdict.hasPrefix("Proves nothing."))
