@@ -37,8 +37,8 @@ check() {
 }
 
 check "a log of the simulator" 'one line\nDEBUGGER WANTED 41.\nanother\n' '--attach-pid 41 '
-check "a log of an iPhone" 'one line\r\nDEBUGGER WANTED 42.\r\nanother\r\n' 'attach --pid 42 ' made-up-id
-check "the id of the iPhone" 'DEBUGGER WANTED 43.\r\n' 'device select made-up-id ' made-up-id
+check "a log of an iPhone" 'one line\r\nDEBUGGER WANTED 42.\r\nanother\r\n' 'attach --pid 42 ' made-up-id made-up-app
+check "the id of the iPhone" 'DEBUGGER WANTED 43.\r\n' 'device select made-up-id ' made-up-id made-up-app
 check "a log without a request" 'DEBUGGER WANTED\nDEBUGGER WANTED 4x.\nNO DEBUGGER WANTED 44.\n' ''
 # The number may be longer, and another process would get the debugger.
 check "a log that isn't written to its end" 'DEBUGGER WANTED 4' ''
