@@ -59,7 +59,8 @@ server=$!
 scripts/limit "$limit" swift test --skip-build >build/library.log 2>&1 &
 library=$!
 tested=0
-scripts/with-server scripts/limit "$limit" xcodebuild test-without-building "${common[@]}" \
+# The list in the drill build makes the attacks too, so it needs both servers.
+scripts/with-server --for-drills scripts/limit "$limit" xcodebuild test-without-building "${common[@]}" \
     -resultBundlePath "$result" \
     -parallel-testing-enabled NO \
     -collect-test-diagnostics never \
