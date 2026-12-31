@@ -123,7 +123,7 @@ TEAM=<your team id> scripts/drill-iphone debugger
 
 It builds the drill app, starts it and attaches `lldb`. The library must report no sign at first, and then the debugger. The phone can’t reach the test server, so this shows the report and not the server’s answer to it. `make test` checks this part without a phone: that the script finds the app’s request in the log, and what it tells the debugger.
 
-If Xcode says that the app id belongs to another team, change `PRODUCT_BUNDLE_IDENTIFIER` in the project and `app` in the script to one of your own. The drill stores a made-up text in the phone’s own Keychain, because the phone can’t reach the test server. Other apps that depend on Face ID may ask for a new sign-in afterwards.
+If Xcode says that the app id belongs to another team, change `PRODUCT_BUNDLE_IDENTIFIER` in the project and `app` in the script to one of your own. D5 stores a made-up text in the phone’s own Keychain, because the phone can’t reach the test server. Other apps that depend on Face ID may ask for a new sign-in afterwards.
 
 ## What is where
 
@@ -169,3 +169,7 @@ It is a small Swift program for tests and the demo. It must never face the inter
 - **D5 is not proven on a real iPhone.** It was tried once, on an iPhone 11 with iOS 27.3.1. Both test items were stored, and both opened with the enrolled face. After a second face was added, the library’s item was gone, as it should be. But the control stayed closed too, for a reason that isn’t known, so the attack proved nothing. The drill was repaired since, and the attack hasn’t been repeated.
 - Nothing else was tested on a real iPhone. The sign-in and the refresh were not.
 - The GitHub Actions file, `.github/workflows/checks.yml`, has never run. It is unproven until the first push.
+
+## Licence
+
+MIT. The text is in [LICENSE](LICENSE).
