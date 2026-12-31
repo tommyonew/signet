@@ -1,13 +1,26 @@
 #!/bin/bash
 # Waits until the drill app asks for a debugger in its log, and then attaches one
-# that lets the app go on. It ends with the app. The log of an iPhone ends its
-# lines with \r\n.
-# usage: scripts/attach-when-asked <log of the app> [identifier of the iPhone that it runs on]
+# that lets the app go on. On the simulator it ends with the app. On an iPhone it
+# stays until somebody stops it. The log of an iPhone ends its lines with \r\n.
+# usage: scripts/attach-when-asked <log of the app> [<identifier of the iPhone> <the app's program on this Mac>]
 set -euo pipefail
-[ $# -eq 1 ] || [ $# -eq 2 ] || { echo "usage: scripts/attach-when-asked <log of the app> [identifier of the iPhone]" >&2; exit 2; }
+[ $# -eq 1 ] || [ $# -eq 3 ] || { echo "usage: scripts/attach-when-asked <log of the app> [<identifier of the iPhone> <the app's program>]" >&2; exit 2; }
 
 until pid="$(sed -nE 's/^DEBUGGER WANTED ([0-9]+)\.[[:space:]]*$/\1/p' "$1" | head -1)" && [ -n "$pid" ]; do sleep 0.2; done
-if [ $# -eq 2 ]; then
-    exec xcrun lldb --no-lldbinit --batch --one-line "device select $2" --one-line "device process attach --pid $pid" --one-line continue </dev/null
+if [ $# -eq 3 ]; then
+    # `device process attach` comes back before the debugger is there, and a debugger that ends too early takes the app with
+    # it. So this one waits for more input, which never comes, and a hook lets the app go on.
+    input="$1.input.$$"
+    mkfifo "$input"
+    exec <>"$input"
+    rm "$input"
+    # It would read the symbols of every system library from the phone, for many minutes. These settings count only for a
+    # target that is there before.
+    exec xcrun lldb --one-line "settings set target.preload-symbols false" \
+        --one-line "settings set target.memory-module-load-level minimal" \
+        --one-line "target create --no-dependents \"$3\"" \
+        --one-line "device select $2" \
+        --one-line "target stop-hook add --auto-continue true --one-liner 'process status'" \
+        --one-line "device process attach --pid $pid" --no-lldbinit
 fi
 exec xcrun lldb --no-lldbinit --batch --attach-pid "$pid" --one-line continue </dev/null
