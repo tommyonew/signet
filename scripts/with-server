@@ -13,7 +13,9 @@ drills=0
 # Asking Swift for this path would wait for the server's tests, if they are running.
 program=Server/.build/debug/signet-server
 servers=()
-trap 'for server in ${servers[@]+"${servers[@]}"}; do { kill "$server" && wait "$server"; } 2>/dev/null || true; done' EXIT
+# A script that breaks off in the middle would end with the exit code of this clean-up, so only the end makes it good.
+finished=0
+trap 'for server in ${servers[@]+"${servers[@]}"}; do { kill "$server" && wait "$server"; } 2>/dev/null || true; done; [ "$finished" -eq 1 ] || exit 1' EXIT
 
 start() {
     local log="$1" server
@@ -28,10 +30,13 @@ start() {
         sleep 0.1
     done
     cat "$log" >&2
-    echo "The test server did not start. If \`make server\` is running, stop it first." >&2
+    echo "The test server did not start. If \`make server\` or \`make drill-server\` is running, stop it first." >&2
     exit 1
 }
 
 start build/live.log --port 8443 --impostor-port 8445
 [ "$drills" -eq 0 ] || start build/weakened.log --port 8444 --accept-spent-tokens --ignore-device-reports
-"$@"
+ended=0
+"$@" || ended=$?
+finished=1
+exit "$ended"

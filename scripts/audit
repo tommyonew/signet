@@ -45,7 +45,8 @@ contents() {
         cat "$file"
         if /usr/bin/file -b "$file" | grep -q Mach-O; then xcrun nm -a "$file" 2>/dev/null | xcrun swift-demangle; fi
     done < <(find "$1" -type f -print0) >"$2"
-    grep -qa __TEXT "$2" || fail "$1 holds no program"
+    # Any byte can stand before the word, and with UTF-8 grep can take the two for one character.
+    LC_ALL=C grep -qa __TEXT "$2" || fail "$1 holds no program"
 }
 
 # Prints each word that is in the contents.
