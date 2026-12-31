@@ -3,6 +3,7 @@
 # the app's request in both kinds of log. The log of an iPhone ends its lines with \r\n. A stand-in plays the debugger.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+mkdir -p build
 
 place="$(mktemp -d build/script-tests.XXXXXX)"
 trap 'rm -rf "$place"' EXIT
@@ -132,7 +133,7 @@ echo '// Only a comment.' >>"$checks"
 refuse "two fingerprints of one file" "must hold one line for each"
 tree
 rm "$place/tree/audit/fingerprints.txt"
-refuse "no fingerprints" "fingerprints.txt"
+refuse "no fingerprints" "audit/fingerprints.txt is missing"
 tree
 echo '// A toolsmith.' >>"$checks"
 renew
@@ -188,4 +189,52 @@ mkdir "$place/tree/mine" && echo mine >"$place/tree/mine/Package.swift"
 refuse "a folder that holds something else" "isn't an earlier copy" mine
 grep -q mine "$place/tree/mine/Package.swift" || { echo "error: scripts/scramble changed a folder that isn't its own" >&2; exit 1; }
 refuse "the sources themselves" "isn't an earlier copy" .
+
+# scripts/drill-result has to notice when any attack or its control is missing. The app writes "passed" only when the
+# attack was refused and its control succeeded. This list is written down once more on purpose.
+attacks="D1 another trusted certificate
+D2 unsigned
+D2 signed by another key
+D2 meant for another app
+D3 an old code
+D3 an old ID token
+D4 a spent refresh token
+D5 a new face
+D6 signs of a jailbreak
+D6 no report
+D7 a debugger
+D8 the names of the checks"
+# The app's attacks are in one log, and D8 in the other one.
+logs() { sed -n '/^D8/!s/.*/RESULT &: passed/p' <<<"$attacks" >"$place/app.log"; echo "RESULT D8 the names of the checks: passed" >"$place/mac.log"; }
+# usage: judge <what is checked> <0 or 1, how the script must end> <what it must say>
+judge() {
+    local said ended=0
+    said="$(scripts/drill-result "$place/app.log" "$place/mac.log" 2>&1)" || ended=$?
+    [ "$ended" -eq "$2" ] && [[ "$said" == *"$3"* ]] || { echo "error: $1: scripts/drill-result ended with $ended and said: $said" >&2; exit 1; }
+    passed=$((passed + 1))
+}
+
+logs
+printf 'D1  A title\n    a line of the report\nRESULT passed\n' >>"$place/app.log"
+judge "every attack was refused" 0 "8 of 8 drills are built, and all 12 attacks were refused"
+while IFS= read -r attack; do
+    logs
+    sed -i '' "/^RESULT $attack:/d" "$place/app.log" "$place/mac.log"
+    judge "$attack is missing" 1 "$attack"
+    logs
+    sed -i '' "s/^RESULT $attack: passed/RESULT $attack: failed/" "$place/app.log" "$place/mac.log"
+    judge "$attack failed" 1 "$attack"
+done <<<"$attacks"
+logs
+echo "RESULT D4 a spent refresh token: failed" >>"$place/app.log"
+judge "an attack that passed and failed" 1 "D4 a spent refresh token"
+logs
+echo "RESULT D9 something new: passed" >>"$place/app.log"
+judge "an attack that isn't on the list" 1 "D9 something new"
+: >"$place/app.log"
+: >"$place/mac.log"
+judge "logs without a result" 1 "D1 another trusted certificate"
+logs
+rm "$place/mac.log"
+judge "a log that is missing" 1 "D8 the names of the checks"
 echo "$passed script checks passed on this Mac"
