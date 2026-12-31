@@ -97,7 +97,11 @@ D1 to D7 run in a separate drill build of the demo app, made with the release se
 
 `make audit` builds that copy for an iPhone, unsigned, and searches the app and its debug symbols for every word. It also runs the library’s tests on the copy, because a path that comes out wrong would switch a check off without a sound.
 
-**A new check in these two files can’t stay readable by accident.** `DeviceReport.swift` and `DeviceReadings.swift` hold the checks. Every word of their code must be in `audit/protected-words.txt` or in `audit/known-words.txt`, or the step stops. The other Swift files of the library and the app may use the checks only in the ways that `audit/known-uses.txt` lists, and any other mention of a protected word stops the step too. Only the drills may do more, because they never ship. **It can’t see a check that somebody writes in another file without those words,** so a new check belongs in these two.
+**A change to the device checks stops this step until somebody renews a fingerprint.** `DeviceReport.swift` and `DeviceReadings.swift` hold the checks, and `audit/fingerprints.txt` holds the SHA-256 fingerprint of each file. After any change to one of them, even in a comment, `scripts/scramble` and `make audit` fail. Whoever made the change then looks for new names and texts, puts each one into `audit/protected-words.txt` or `audit/known-words.txt`, and runs the command from the message.
+
+**Nothing proves that this person looked well.** The step also stops at each word in these files that it finds on neither list. That is only a help: it doesn’t read Swift as the compiler does, so it can miss a word. A new name or text that nobody puts on the list of protected words can still be read in the app.
+
+**Other files are held to less.** The other Swift files of the library and the app may use the checks only in the ways that `audit/known-uses.txt` lists, and any other mention of a protected word stops the step. Only the drills may do more, because they never ship. The step can’t see a check that somebody writes in another file without those words, or with only the listed uses, so a new check belongs in the two files above.
 
 **To ship an app like this, build it from the copy.** `scripts/scramble build/scrambled` makes it, and the project in `build/scrambled/App` is the one to build for a release. The project in `App` itself, and the package that another app imports, are not scrambled. It is no protection against a patient reader: the header `Signet-Device` and the words in it, the names of the library’s errors, such as `deviceRefused`, the app’s own messages, and the calls to the system, such as `sysctl`, can still be read. The random names stand out too, so they show that something is hidden. No secret is ever in the app.
 
@@ -128,7 +132,7 @@ If Xcode says that the app id belongs to another team, change `PRODUCT_BUNDLE_ID
 | `Sources/SignetKit` | What an app imports |
 | `Sources/SignetDrills` | The attacks and the weakened versions, for the drill build only |
 | `Tests` | The library’s tests |
-| `audit` | The words that a finished app must not contain, the other words of the device checks, and how other files use them |
+| `audit` | The words that a finished app must not contain, the other words of the device checks, how other files use them, and the fingerprints of the files with the checks |
 | `App` | The demo app and its tests |
 | `Server` | The test server and its tests |
 | `scripts` | What `make` runs |

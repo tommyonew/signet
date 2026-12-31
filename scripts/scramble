@@ -7,9 +7,11 @@
 import CryptoKit
 import Foundation
 
-/// The files with the checks. Every word in them must be on one of the two lists, the protected or the known ones. So a new
-/// check stops the step until somebody has decided about its names and texts.
+/// The files with the checks. Any change to them stops the step until somebody has looked for new names and texts and has
+/// renewed the fingerprints. The lists of words only help with that: this step doesn't read Swift as the compiler does, so
+/// it can miss a word.
 let checks = ["Sources/SignetDomain/DeviceReport.swift", "Sources/SignetData/DeviceReadings.swift"]
+let fingerprints = "audit/fingerprints.txt"
 /// They play a changed phone and never ship, so they may have signs of their own.
 let drills = "Sources/SignetDrills/"
 /// It marks a folder as an earlier copy, which the step may change.
@@ -54,9 +56,10 @@ func paths(of part: String, in folder: URL) -> [String] {
     }
 }
 
-/// The words of a file with the checks, a text with its quotation marks. The words of a comment don't count, but a
-/// text between quotation marks counts there too. Nil if the file holds something that would need a real parser: a comment inside a line, a backslash, another kind of text, or a
-/// character that Swift and this step could take for different things, such as the line ends of Windows.
+/// The words of a file with the checks, a text with its quotation marks. The words of a comment don't count, but a text
+/// between quotation marks counts there too. Nil if the file holds something that surely needs a real parser: a comment
+/// inside a line, a backslash, another kind of text, or a character that Swift and this step could take for different
+/// things, such as the line ends of Windows. It still misses a pattern or a name that holds `//` or begins with a digit.
 func words(in source: String) -> Set<String>? {
     guard source.utf8.allSatisfy({ $0 < 128 && $0 != 13 }), !["/*", "\\", "\"\"\"", "#\""].contains(where: source.contains) else { return nil }
     let quoted = #/"[^"\n]*"/#
@@ -91,6 +94,15 @@ func scramble(into copy: URL) throws {
         guard open.isEmpty else { fail("\(path) holds words that are on neither list in audit: \(open.joined(separator: ", "))") }
         inChecks.formUnion(found)
     }
+    let seen = try list(fingerprints, in: here), renew = "shasum -a 256 \(checks.joined(separator: " ")) >\(fingerprints)"
+    let now = try checks.map { path in
+        let file = try Data(contentsOf: here.appending(path: path))
+        return SHA256.hash(data: file).map { String(format: "%02x", $0) }.joined() + "  \(path)"
+    }
+    for (path, line) in zip(checks, now) where !seen.contains(line) {
+        fail("\(path) has changed. Look for new names and texts in it, put them into a list in audit, and then run: \(renew)")
+    }
+    guard seen == now else { fail("\(fingerprints) must hold one line for each file with the checks, and nothing else. Run: \(renew)") }
     // A protected word that stands between quotation marks there is a text of the checks. Every other one is a name.
     let texts = Set(protected.filter { inChecks.contains("\"\($0)\"") })
 

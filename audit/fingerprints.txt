@@ -1,0 +1,2 @@
+f20e49c1355e307398875e9b0a30327106556bd83c2f918fe2e6cd22984486ae  Sources/SignetDomain/DeviceReport.swift
+083609a2cb91e4458fe8c91c6985f7d7a73737fdcb44a6d2f9c46bf2d2fe9e21  Sources/SignetData/DeviceReadings.swift
