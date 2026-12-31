@@ -45,8 +45,15 @@ tree() {
     printf '# Protected\nChecks\ntools\n/some/tool\nReport\n' >"$place/tree/audit/protected-words.txt"
     printf '# Known\nstruct static\nlet header\n"Known-Text"\n' >"$place/tree/audit/known-words.txt"
     printf '# How other files use them\nChecks.tools\n' >"$place/tree/audit/known-uses.txt"
+    renew
 }
-scramble() { (cd "$place/tree" && ../../../scripts/limit 60 ../../../scripts/scramble "${1:-copy}" 2>&1); }
+# Somebody has looked at both files with the checks.
+renew() { (cd "$place/tree" && shasum -a 256 Sources/SignetDomain/DeviceReport.swift Sources/SignetData/DeviceReadings.swift >audit/fingerprints.txt); }
+# Starting the script takes longer than its work, so most checks use a program that is built from it once.
+cp scripts/scramble "$place/scramble.swift"
+scripts/limit 100 xcrun swiftc -o "$place/scramble" "$place/scramble.swift"
+step=../scramble
+scramble() { (cd "$place/tree" && ../../../scripts/limit 60 "$step" "${1:-copy}" 2>&1); }
 
 # usage: refuse <what is checked> <what the message must say> [folder for the copy]
 refuse() {
@@ -56,6 +63,8 @@ refuse() {
     passed=$((passed + 1))
 }
 
+# These two run the script itself.
+step=../../../scripts/scramble
 tree
 scramble >"$place/said" || { echo "error: a tree that is right: scripts/scramble said: $(cat "$place/said")" >&2; exit 1; }
 if [ ! -s "$place/tree/copy/Sources/SignetKit/Other.swift" ] || grep -rqE 'Checks|/some/tool|\.tools' "$place/tree/copy/Sources"; then
@@ -64,6 +73,7 @@ if [ ! -s "$place/tree/copy/Sources/SignetKit/Other.swift" ] || grep -rqE 'Check
 fi
 scramble >"$place/said" || { echo "error: the same tree once more: scripts/scramble said: $(cat "$place/said")" >&2; exit 1; }
 passed=$((passed + 1))
+step=../scramble
 
 while IFS='|' read -r line word; do
     tree
@@ -90,7 +100,43 @@ let tools = #"/another/tool"#|can't read
 // A comment\rlet hook = 1|can't read
 /*\xcc\x88 // */ let hook = 1|can't read
 let tools = 1 // "\nlet hook = "/some/tool"|hook
+let tools = "//another/tool"|"//another/tool"
 END
+
+# The lists can miss a new check, because the step doesn't read Swift as the compiler does. So any change stops it.
+while IFS= read -r line; do
+    for file in DeviceReadings DeviceReport; do
+        tree
+        [ "$file" = DeviceReport ] && changed="$report" || changed="$checks"
+        printf '%s\n' "$line" >>"$changed"
+        refuse "a change of $file: $line" "$file.swift has changed"
+    done
+done <<'END'
+let tools = #//opt/another/tool/#
+let tools = /3tools/
+let `//hook` = tools
+struct `//Hook` {}
+let `3hook` = tools
+// Only a comment.
+
+END
+
+tree
+echo '// Only a comment.' >>"$checks"
+renew
+scramble >"$place/said" || { echo "error: a change that somebody looked at: scripts/scramble said: $(cat "$place/said")" >&2; exit 1; }
+passed=$((passed + 1))
+tree
+echo '// Only a comment.' >>"$checks"
+(cd "$place/tree" && shasum -a 256 Sources/SignetData/DeviceReadings.swift >>audit/fingerprints.txt)
+refuse "two fingerprints of one file" "must hold one line for each"
+tree
+rm "$place/tree/audit/fingerprints.txt"
+refuse "no fingerprints" "fingerprints.txt"
+tree
+echo '// A toolsmith.' >>"$checks"
+renew
+refuse "a protected word inside a longer one" "would still hold tools"
 
 while IFS='|' read -r line word; do
     tree
@@ -108,6 +154,10 @@ let used = "/some/tool"|/some/tool
 let used = "in /some/tool/hook"|/some/tool
 END
 
+tree
+echo 'extension Checks { static let hook = 1 }' >"$place/tree/App/Hook.swift"
+refuse "a check in the app" "App/Hook.swift adds to Checks"
+
 # Only the drills may do more, and no folder with a similar name.
 tree
 mkdir "$place/tree/Sources/SignetDrills" "$place/tree/Sources/SignetDrillsToo"
@@ -117,6 +167,9 @@ passed=$((passed + 1))
 echo 'extension Checks {}' >"$place/tree/Sources/SignetDrillsToo/Hook.swift"
 refuse "a folder that is only called like the drills" "Hook.swift adds to Checks"
 
+tree
+echo '# Protected' >"$place/tree/audit/protected-words.txt"
+refuse "a list without a word" "protected-words.txt is empty"
 tree
 echo /another/tool >>"$place/tree/audit/protected-words.txt"
 refuse "a word that no source holds" "not in the sources: /another/tool"
