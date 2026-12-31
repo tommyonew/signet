@@ -74,6 +74,8 @@ wait "$library" || shelved=$?
 
 scripts/limit 200 scripts/test-scripts >build/scripts.log 2>&1 || fail "a check of the scripts failed" build/scripts.log
 
+grep -qE '^[1-9][0-9]* script checks passed' build/scripts.log || fail "the checks of the scripts broke off" build/scripts.log
+
 report server build/server.log
 report library build/library.log
 cat build/scripts.log

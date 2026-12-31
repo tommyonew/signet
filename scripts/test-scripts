@@ -11,6 +11,13 @@ printf '#!/bin/bash\necho "$@"\n' >"$place/xcrun"
 chmod +x "$place/xcrun"
 passed=0
 
+# Bash reads a script line by line, so a mistake in it shows up only when the run gets there, this file included.
+for script in scripts/*; do
+    head -n 1 "$script" | grep -q bash || continue
+    bash -n "$script" || { echo "error: $script: bash can't read it" >&2; exit 1; }
+    passed=$((passed + 1))
+done
+
 # usage: check <what is checked> <log> <what the debugger must be told, or nothing if it must not come> [id of the iPhone]
 check() {
     local name="$1" log="$2" wanted="$3" told
@@ -237,4 +244,47 @@ judge "logs without a result" 1 "D1 another trusted certificate"
 logs
 rm "$place/mac.log"
 judge "a log that is missing" 1 "D8 the names of the checks"
+
+# scripts/drill itself, with stand-ins for the builds, the simulator, the servers and the audit. It must believe the logs
+# only as far as scripts/drill-result does, and never end well when something went wrong.
+stage="$place/stage"
+mkdir -p "$stage/scripts" "$stage/bin"
+cp scripts/drill scripts/drill-result "$stage/scripts/"
+stand_in() { printf '#!/bin/bash\n%s\n' "$2" >"$stage/$1"; chmod +x "$stage/$1"; }
+for name in scripts/setup scripts/simulator-ready scripts/scramble scripts/attach-when-asked bin/xcodebuild bin/swift; do stand_in "$name" 'exit 0'; done
+stand_in scripts/simulator-id 'echo made-up'
+stand_in scripts/limit 'shift; exec "$@"'
+stand_in scripts/with-server 'shift; exec "$@"'
+stand_in scripts/audit 'cat ../mac.log; exit "$(cat audit-ends-with)"'
+stand_in bin/xcrun 'case "$*" in
+*" launch "*) cat ../app.log; exit "$(cat app-ends-with)" ;;
+*" list devices "*) echo "{\"devices\":{\"com.apple.CoreSimulator.SimRuntime.iOS-1-2\":[{\"udid\":\"made-up\"}]}}" ;;
+esac'
+# usage: play <what is checked> <0 or 1, how the drill must end> <what it must say> [how the app ends] [how the audit ends]
+play() {
+    local said ended=0
+    echo "${4:-0}" >"$stage/app-ends-with"
+    echo "${5:-0}" >"$stage/audit-ends-with"
+    said="$(PATH="$PWD/$stage/bin:$PATH" "$stage/scripts/drill" 2>&1)" || ended=$?
+    [ "$ended" -eq "$2" ] && [[ "$said" == *"$3"* ]] || { echo "error: $1: scripts/drill ended with $ended and said: $said" >&2; exit 1; }
+    passed=$((passed + 1))
+}
+without() { logs; sed -i '' "/^RESULT $1:/d" "$place/app.log" "$place/mac.log"; }
+
+logs
+play "a drill run without a fault" 0 "all 12 attacks were refused in the release build: D8 in the one for an iPhone, the others on the iPhone 17 simulator, iOS 1.2"
+play "an app that ends badly" 1 "make drill failed" 1
+play "an audit that ends badly" 1 "make audit stopped with 1" 0 1
+without "D3 an old code"
+play "an attack that is missing" 1 "without a good control: D3 an old code"
+play "an attack that is missing, and an app that ends badly" 1 "without a good control: D3 an old code" 1
+without "D7 a debugger"
+play "a debugger that is missing" 1 "what the debugger said is in build/debugger.log"
+without "D8 the names of the checks"
+play "an audit without a result" 1 "without a good control: D8 the names of the checks"
+logs
+# Bash gives the clean-up at the end the last word, and that ends well.
+sed -i '' '$d' "$stage/scripts/drill"
+printf '%s\n' 'echo "${nothing:-a quote that isn'"'"'t closed}"' >>"$stage/scripts/drill"
+play "a drill run that breaks off" 1 ""
 echo "$passed script checks passed on this Mac"
