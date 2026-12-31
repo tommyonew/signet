@@ -1,8 +1,8 @@
 # Signet
 
-Signet is a small iOS sign-in library with a demo app. It proves its security by attacking itself: `make drill` runs eight attacks and shows that each one is refused.
+Signet is a small iOS sign-in library with a demo app. It proves its security by attacking itself: `make drill` runs eight drills with twelve attacks and shows that each attack is refused.
 
-**Where it stands:** the demo app signs a user in on the page of a test server and keeps the sign-in behind Face ID or Touch ID. A stored sign-in opens with new tokens from the server. The library talks only to a server whose key it knows. It tells the server what it saw on the phone, and the server decides what the phone may do. All eight attacks are refused: D1 to D7 on the simulator, and D8 in the build for an iPhone. D5 and D7 also need a run on a real iPhone and aren’t proven there.
+**Where it stands:** the demo app signs a user in on the page of a test server and keeps the sign-in behind Face ID or Touch ID. A stored sign-in opens with new tokens from the server. The library talks only to a server whose key it knows. It tells the server what it saw on the phone, and the server decides what the phone may do. All twelve attacks are refused: those of D1 to D7 on the simulator, and the one of D8 in the build for an iPhone. D5 and D7 also need a run on a real iPhone and aren’t proven there.
 
 ## Try it
 
@@ -18,9 +18,11 @@ It makes the test certificates, builds the app, starts it on the simulator and r
 make drill
 ```
 
-It attacks the library in the same simulator and shows what happened. At the end it runs `make audit`, which searches the finished app for the names of the device checks. That part needs no simulator.
+It attacks the library in the same simulator and shows what happened. At the end it runs `make audit`, which searches the finished app for the names of the device checks. That part needs no simulator. The command fails if one attack isn’t refused, if a control doesn’t succeed, or if an attack is missing.
 
-`make server` starts the test server at `https://localhost:8443` until you press Ctrl-C. Stop it before `make test` or `make drill`, because they start their own.
+**To make the attacks by hand,** run `make drill` once, so that the simulator trusts the test server. Then run `make drill-server`, open `App/Signet.xcodeproj` and start the scheme `SignetDrill` on that simulator. The tab “Drills” lists all eight drills. A tap runs one, and “Run all” runs D1 to D6 one after another. Each row then says what happened to the attack and to its control. D7 and D8 run only from the Mac, and their rows name the command. If a server is missing, a row says “Proves nothing” and why.
+
+`make server` starts the test server at `https://localhost:8443` until you press Ctrl-C. Stop it, and `make drill-server` too, before `make test` or `make drill`, because they start their own.
 
 **Your simulator will trust one more certificate authority:** both commands add the test authority from `certs`. `make setup` throws that authority’s key away, so nobody can sign anything else with it. Your Mac doesn’t trust it.
 
@@ -133,7 +135,7 @@ If Xcode says that the app id belongs to another team, change `PRODUCT_BUNDLE_ID
 | `Sources/SignetDrills` | The attacks and the weakened versions, for the drill build only |
 | `Tests` | The library’s tests |
 | `audit` | The words that a finished app must not contain, the other words of the device checks, how other files use them, and the fingerprints of the files with the checks |
-| `App` | The demo app and its tests |
+| `App` | The demo app, the project with its drill build, and the tests of both |
 | `Server` | The test server and its tests |
 | `scripts` | What `make` runs |
 
@@ -158,6 +160,7 @@ It is a small Swift program for tests and the demo. It must never face the inter
 - Built with Xcode 27.3 (27C47) and Swift 6.4.4.
 - The server and the library’s rules were tested on a Mac with macOS 26.6.2.
 - The app and the drill were tested on the iPhone 17 simulator with iOS 27.3, the one version installed. The app is built for iOS 17 or later, but no earlier version was tested.
+- The drill list was tested in a debug build on that simulator: a tap on D2, and “Run all”. `make drill` doesn’t use the list. It makes the same attacks in the release build.
 - The Keychain’s lock can’t be tested on the simulator, which doesn’t have one. The app’s own test there shows only that a sign-in is stored, found after a restart, opened with new tokens and deleted.
 - D8 was tested on a release build for an iPhone, unsigned and never installed. D1 to D7 ran in a scrambled and stripped build too, but for the simulator.
 - D1, D4, D6 and D7 were tested against the test server on the same Mac, with the app on the simulator. The signs in D6 are made up. The debugger in D7 is real.

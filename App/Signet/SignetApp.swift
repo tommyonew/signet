@@ -13,7 +13,14 @@ struct SignetApp: App {
 
     var body: some Scene {
         WindowGroup {
+            #if DRILLS
+            TabView {
+                HomeView().tabItem { Label("App", systemImage: "person.crop.circle") }
+                DrillList().ignoresSafeArea().tabItem { Label("Drills", systemImage: "shield") }
+            }
+            #else
             HomeView()
+            #endif
         }
     }
 }
