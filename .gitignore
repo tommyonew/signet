@@ -11,6 +11,12 @@
 *.key
 *.p12
 *.der
+*.p8
+*.cer
+*.crt
+*.mobileprovision
+.env
+.env.*
 
 # Build output
 /build/
