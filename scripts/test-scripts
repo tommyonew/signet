@@ -1,6 +1,8 @@
 #!/bin/bash
-# Checks the part of the D7 drill that no other test reaches without an iPhone: whether scripts/attach-when-asked finds
-# the app's request in both kinds of log. The log of an iPhone ends its lines with \r\n. A stand-in plays the debugger.
+# Checks the scripts that decide whether a drill counts: scramble, drill-result, drill, audit, setup and with-server. Each
+# must stop when something is missing, and must not break off and end well. It also checks the part of D7 that no other
+# test reaches without an iPhone: whether attach-when-asked finds the app's request in both kinds of log. The log of an
+# iPhone ends its lines with \r\n. Stand-ins play the debugger, the builds, the simulator and the servers.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build

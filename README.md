@@ -20,7 +20,7 @@ make drill
 
 It attacks the library in the same simulator and shows what happened. At the end it runs `make audit`, which searches the finished app for the names of the device checks. That part needs no simulator. The command fails if one attack isn’t refused, if a control doesn’t succeed, or if an attack is missing.
 
-**To make the attacks by hand,** run `make drill` once, so that the simulator trusts the test server. Then run `make drill-server`, open `App/Signet.xcodeproj` and start the scheme `SignetDrill` on that simulator. The tab “Drills” lists all eight drills. A tap runs one, and “Run all” runs D1 to D6 one after another. Each row then says what happened to the attack and to its control. D7 and D8 run only from the Mac, and their rows name the command. If a server is missing, a row says “Proves nothing” and why.
+**To make the attacks by hand,** run `make drill` once, so that the simulator trusts the test server. Then run `make drill-server`, open `App/Signet.xcodeproj` and start the scheme `SignetDrill` on that simulator. The tab “Drills” lists all eight drills. A tap runs one, and “Run all” runs D1 to D6 one after another. Each row then says what happened to the attack and to its control. D7 and D8 run only from the Mac, and their rows name the command. The servers stop after an hour. If a row says “Proves nothing”, look first whether `make drill-server` still runs them.
 
 `make server` starts the test server at `https://localhost:8443` until you press Ctrl-C. Stop it, and `make drill-server` too, before `make test` or `make drill`, because they start their own.
 
@@ -137,7 +137,7 @@ If Xcode says that the app id belongs to another team, change `PRODUCT_BUNDLE_ID
 | `audit` | The words that a finished app must not contain, the other words of the device checks, how other files use them, and the fingerprints of the files with the checks |
 | `App` | The demo app, the project with its drill build, and the tests of both |
 | `Server` | The test server and its tests |
-| `scripts` | What `make` runs |
+| `scripts` | What `make` runs, and `drill-iphone` for D5 and D7 on a real iPhone |
 
 The library, the app and the server use no third-party packages.
 

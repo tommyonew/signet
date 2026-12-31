@@ -47,7 +47,7 @@ struct Report: Sendable {
     var verdict: String {
         if hasPassed { return "Passed. Every attack was refused, and every control succeeded." }
         return results.contains { $0.real == .succeeded }
-            ? "Not refused. The library let an attack through."
+            ? "Not refused. An attack got through."
             : "Proves nothing. An attack didn’t take place, or its control didn’t succeed."
     }
 
