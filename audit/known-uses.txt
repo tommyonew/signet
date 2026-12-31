@@ -1,0 +1,6 @@
+# How the other files of the library use the device checks, which are in DeviceReport.swift and DeviceReadings.swift. Any
+# other use stops `scripts/scramble`, because an extension or a type of its own could bring a check with readable names.
+any DeviceSigns
+DeviceReadings()
+DeviceReport(device).text
+DeviceReport.header

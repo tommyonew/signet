@@ -31,6 +31,8 @@ struct ServerRequests: Sendable {
 
     private func ask(_ request: URLRequest, token: String) async throws(SignInError) -> ServerAnswer {
         var request = request
+        // Apple reserves this header for its own ways to sign in, and could drop it one day. None of them sends a Bearer token,
+        // so there is no other way. The server would then refuse the request.
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue(DeviceReport(device).text, forHTTPHeaderField: DeviceReport.header)
         let (status, body) = try await HTTPS.answer(to: request, send: send)

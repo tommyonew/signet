@@ -1,0 +1,25 @@
+# Every other word in the two files with the device checks, DeviceReport.swift and DeviceReadings.swift. The app may hold
+# these. A new word there stops `scripts/scramble`: put it here if it tells nobody what is checked, and else into
+# protected-words.txt. A line that begins with a quotation mark is one text.
+
+# Swift
+Self _ any default else endif false func get guard if import in init let nil package protocol return static struct true try var
+# What they import, and the conditions of the build
+DEBUG Darwin Foundation MachO SignetDomain iOS os simulator targetEnvironment
+# Calls of the system and of Foundation
+Bool CTL_KERN Data FileManager KERN_PROC KERN_PROC_PID MemoryLayout P_TRACED Sendable String UInt32 URL UUID _dyld_get_image_name _dyld_image_count
+appending at atPath cString contains count fileExists filePath getpid joined kinfo_proc kp_proc lowercased map options p_flag
+removeItem separator stride sysctl to uuidString withoutOverwriting write
+# Names inside a function, which the finished app doesn't keep
+answer number path place question signs size
+# The report itself. It goes to the server, so everybody who reads the requests of the own phone knows it.
+device header text
+"Signet-Device"
+"files"
+"sandbox"
+"libraries"
+"debugger"
+"="
+"yes"
+"no"
+"; "

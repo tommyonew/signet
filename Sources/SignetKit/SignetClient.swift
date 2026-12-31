@@ -70,7 +70,7 @@ public struct SignetClient: Sendable {
     /// Without another `reader`, every ID token goes through `IDTokenCheck`. Without another `device`, the signs are the real ones.
     package init(
         settings: SignInSettings, newValues: @escaping @Sendable () -> SignInValues = { SignInValues() },
-        reader: (any IDTokenReader)? = nil, vault: Vault, device: any DeviceSigns = ThisDevice(), send: @escaping HTTPS.Send
+        reader: (any IDTokenReader)? = nil, vault: Vault, device: any DeviceSigns = DeviceReadings(), send: @escaping HTTPS.Send
     ) {
         self.settings = settings
         self.newValues = newValues

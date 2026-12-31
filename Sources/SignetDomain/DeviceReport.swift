@@ -21,6 +21,6 @@ package struct DeviceReport: Sendable {
             ("files", device.hasToolFiles), ("sandbox", device.leavesItsSandbox),
             ("libraries", device.hasInjectedLibraries), ("debugger", device.hasDebugger),
         ]
-        text = signs.map { "\($0)=\($1 ? "yes" : "no")" }.joined(separator: "; ")
+        text = signs.map { $0 + "=" + ($1 ? "yes" : "no") }.joined(separator: "; ")
     }
 }

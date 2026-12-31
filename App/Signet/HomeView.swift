@@ -99,6 +99,7 @@ struct HomeView: View {
     }
 
     private func unlock() {
+        result = ""
         step = .unlocking
         run { () throws(SignInError) in
             .unlocked(try await client.unlock(reason: "Opens your saved sign-in."))

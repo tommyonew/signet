@@ -71,7 +71,7 @@ wait "$library" || shelved=$?
 [ "$shelved" -eq 0 ] || fail "a library test failed or never ended ($shelved)" build/library.log
 [ "$tested" -eq 0 ] || fail "an app test failed or never ended ($tested)" build/test.log
 
-scripts/limit 60 scripts/test-scripts >build/scripts.log 2>&1 || fail "a check of the scripts failed" build/scripts.log
+scripts/limit 200 scripts/test-scripts >build/scripts.log 2>&1 || fail "a check of the scripts failed" build/scripts.log
 
 report server build/server.log
 report library build/library.log

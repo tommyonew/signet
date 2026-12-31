@@ -1,0 +1,50 @@
+# The names and texts that a release build must not contain, one on each line. `scripts/scramble` changes them in a copy
+# of the sources, and `make audit` searches the finished app for them.
+
+# The types and functions of the device checks
+DeviceSigns
+DeviceReadings
+DeviceReport
+hasToolFiles
+leavesItsSandbox
+hasInjectedLibraries
+hasDebugger
+isInjected
+isTraced
+toolFiles
+toolLibraries
+forbiddenFolder
+
+# The files they look for, and the folder that they try to write to
+/Applications/Cydia.app
+/Applications/Sileo.app
+/Applications/Zebra.app
+/var/jb
+/Library/MobileSubstrate/MobileSubstrate.dylib
+/usr/lib/libhooker.dylib
+/usr/lib/libellekit.dylib
+/usr/sbin/frida-server
+/private/var/lib/apt
+/private/var/lib/cydia
+/etc/apt
+/usr/sbin/sshd
+/bin/bash
+/private/var/mobile
+
+# Parts of the names of injected libraries
+mobilesubstrate
+cydiasubstrate
+libsubstrate
+substrateloader
+substrateinserter
+libsubstitute
+substitute-
+ellekit
+libhooker
+tweakinject
+fridagadget
+frida-
+libfrida
+cynject
+sslkillswitch
+/var/jb/

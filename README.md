@@ -1,8 +1,8 @@
 # Signet
 
-Signet is a small iOS sign-in library with a demo app. It is being built to prove its security by attacking itself: one command will run eight attacks and show that each one is refused.
+Signet is a small iOS sign-in library with a demo app. It proves its security by attacking itself: `make drill` runs eight attacks and shows that each one is refused.
 
-**Where it stands:** the demo app signs a user in on the page of a test server and keeps the sign-in behind Face ID or Touch ID. A stored sign-in opens with new tokens from the server. The library talks only to a server whose key it knows. It tells the server what it saw on the phone, and the server decides what the phone may do. Seven of the eight attacks, D1 to D7, are refused on the simulator. Two of them, D5 and D7, also need a run on a real iPhone and aren’t proven there.
+**Where it stands:** the demo app signs a user in on the page of a test server and keeps the sign-in behind Face ID or Touch ID. A stored sign-in opens with new tokens from the server. The library talks only to a server whose key it knows. It tells the server what it saw on the phone, and the server decides what the phone may do. All eight attacks are refused: D1 to D7 on the simulator, and D8 in the build for an iPhone. D5 and D7 also need a run on a real iPhone and aren’t proven there.
 
 ## Try it
 
@@ -18,7 +18,7 @@ It makes the test certificates, builds the app, starts it on the simulator and r
 make drill
 ```
 
-It attacks the library in the same simulator and shows what happened.
+It attacks the library in the same simulator and shows what happened. At the end it runs `make audit`, which searches the finished app for the names of the device checks. That part needs no simulator.
 
 `make server` starts the test server at `https://localhost:8443` until you press Ctrl-C. Stop it before `make test` or `make drill`, because they start their own.
 
@@ -67,7 +67,7 @@ try await client.signOut()
 - **`session.send` tells the server what the library saw on the phone.** It looks for four signs: files of known jailbreak tools, a write outside the app’s sandbox, libraries that a known tool put into the app, and a debugger. The header is `Signet-Device: files=no; sandbox=no; libraries=no; debugger=no`. The library decides nothing. Your server does, and it should treat a missing report as the worst one.
 - **Three answers of the server are errors.** With status 401 and `{"error":"insufficient_user_authentication"}`, the name from RFC 9470, the session ends and `send` throws `newSignInNeeded`. With 403 and `{"error":"device_refused"}`, it throws `deviceRefused` and the session goes on. With 401 and `{"error":"invalid_token"}`, it fetches one new access token and asks again. If the server refuses that one too, `send` throws `refusedByServer`. Every other answer goes to your app.
 - **The access token goes to one server only.** `send` refuses an address with another scheme, host or port than the `issuer`.
-- **A report can lie.** Apple says that [an app can’t check itself reliably](https://developer.apple.com/documentation/devicecheck/establishing-your-app-s-integrity), because a changed app can fake the result. The signs catch a jailbroken phone or a curious user, not an attacker who changes the app to send a clean report. In a debug build the library never reports a debugger, or nobody could work on the app.
+- **A report can lie.** Apple says that [an app can’t check itself reliably](https://developer.apple.com/documentation/devicecheck/establishing-your-app-s-integrity), because a changed app can fake the result. The signs catch a jailbroken phone or a curious user, not an attacker who changes the app to send a clean report. In a debug build the library never reports a debugger, or nobody could work on the app. An iPhone app that runs on a Mac sees the Mac’s files, so it would probably look jailbroken there.
 - **For Face ID,** your app’s `Info.plist` must say why it asks, under `NSFaceIDUsageDescription`.
 
 ## The attacks
@@ -83,10 +83,27 @@ Each attack is made twice in the same way: on the library as it ships, which mus
 | D5 | Adds a new face to the phone and opens the stored sign-in with it | The lock of the stored token, which takes only the faces that were enrolled at the sign-in | Uses a lock that takes every enrolled face |
 | D6 | Uses the app with signs of a jailbreak, and once more with the report left out | The server, which doesn’t do the sensitive action. The same session could do it before the change | A second server that ignores the reports |
 | D7 | Attaches a debugger to the running app | The server, which ends the session and wants a new sign-in. The refresh token that a debugger could read is worthless then. Without the debugger, the same session could do the sensitive action | A second server that ignores the reports |
+| D8 | Searches the finished app for the names of the device checks | A step before the compiler, which scrambles them, so none of them is found | The same app without that step and with its symbols |
 
-The attacks run in a separate drill build of the demo app, made with the release settings. They fill in the server’s page themselves, so no browser opens. The app’s own tests sign in through the real one. The weakened versions of the library live in `Sources/SignetDrills`, and the normal app doesn’t contain them. For D4, D6 and D7, `make drill` starts a second test server on port 8444 with those defences off. For D1, the first server also answers on port 8445, with a certificate that the app has no pin for. One of the app’s own tests signs in there too, and checks that the app tells the user to change the password. D8 isn’t built yet.
+D1 to D7 run in a separate drill build of the demo app, made with the release settings. They fill in the server’s page themselves, so no browser opens. D8 searches the normal app. The app’s own tests sign in through the real one. The weakened versions of the library live in `Sources/SignetDrills`, and the normal app doesn’t contain them; `make audit` checks that. For D4, D6 and D7, `make drill` starts a second test server on port 8444 with those defences off. For D1, the first server also answers on port 8445, with a certificate that the app has no pin for. One of the app’s own tests signs in there too, and checks that the app tells the user to change the password.
 
 **D6 uses made-up signs.** An app on the simulator is a process of the Mac and sees the Mac’s files, so real readings would always look like a jailbreak. There, the library’s readings for files, the sandbox and libraries are always clean, and D6 replaces them with bad ones. The debugger in D7 is real: `make drill` attaches `lldb` to the app. That needs the Mac’s developer mode; `DevToolsSecurity -status` shows it.
+
+**D8 needs an app that is built from scrambled sources.** Whoever wants to switch the device checks off first looks for them, and the names help. A Swift app holds the names of its types even when its symbols are stripped. So `scripts/scramble` copies the sources to `build/scrambled` and changes the words in `audit/protected-words.txt` there, before the compiler reads them:
+
+- The names of the checks’ types and functions get random ones.
+- The paths and names that the checks look for are covered, and the app uncovers them when it first needs them.
+- The release build also strips its symbols.
+
+`make audit` builds that copy for an iPhone, unsigned, and searches the app and its debug symbols for every word. It also runs the library’s tests on the copy, because a path that comes out wrong would switch a check off without a sound.
+
+**A change to the device checks stops this step until somebody renews a fingerprint.** `DeviceReport.swift` and `DeviceReadings.swift` hold the checks, and `audit/fingerprints.txt` holds the SHA-256 fingerprint of each file. After any change to one of them, even in a comment, `scripts/scramble` and `make audit` fail. Whoever made the change then looks for new names and texts, puts each one into `audit/protected-words.txt` or `audit/known-words.txt`, and runs the command from the message.
+
+**Nothing proves that this person looked well.** The step also stops at each word in these files that it finds on neither list. That is only a help: it doesn’t read Swift as the compiler does, so it can miss a word. A new name or text that nobody puts on the list of protected words can still be read in the app.
+
+**Other files are held to less.** The other Swift files of the library and the app may use the checks only in the ways that `audit/known-uses.txt` lists, and any other mention of a protected word stops the step. Only the drills may do more, because they never ship. The step can’t see a check that somebody writes in another file without those words, or with only the listed uses, so a new check belongs in the two files above.
+
+**To ship an app like this, build it from the copy.** `scripts/scramble build/scrambled` makes it, and the project in `build/scrambled/App` is the one to build for a release. The project in `App` itself, and the package that another app imports, are not scrambled. It is no protection against a patient reader: the header `Signet-Device` and the words in it, the names of the library’s errors, such as `deviceRefused`, the app’s own messages, and the calls to the system, such as `sysctl`, can still be read. The random names stand out too, so they show that something is hidden. No secret is ever in the app.
 
 **D5 needs a real iPhone.** The simulator’s Keychain opens every item without asking for a face. So in `make drill`, a small model plays the phone. It shows that the library asks for the right lock and copes with the refusal, not that the phone obeys. For the real thing, connect one iPhone with Face ID and developer mode:
 
@@ -102,7 +119,7 @@ scripts/drill-iphone open
 TEAM=<your team id> scripts/drill-iphone debugger
 ```
 
-It builds the drill app, starts it and attaches `lldb`. The library must report no sign at first, and then the debugger. The phone can’t reach the test server, so this shows the report and not the server’s answer to it. This script has never run on an iPhone. `make test` checks only that it finds the app’s request for a debugger in the log.
+It builds the drill app, starts it and attaches `lldb`. The library must report no sign at first, and then the debugger. The phone can’t reach the test server, so this shows the report and not the server’s answer to it. This command has never run. `make test` checks only that it finds the app’s request for a debugger in the log.
 
 If Xcode says that the app id belongs to another team, change `PRODUCT_BUNDLE_IDENTIFIER` in the project and `app` in the script to one of your own. The drill stores a made-up text in the phone’s own Keychain, because the phone can’t reach the test server. Other apps that depend on Face ID may ask for a new sign-in afterwards.
 
@@ -115,6 +132,7 @@ If Xcode says that the app id belongs to another team, change `PRODUCT_BUNDLE_ID
 | `Sources/SignetKit` | What an app imports |
 | `Sources/SignetDrills` | The attacks and the weakened versions, for the drill build only |
 | `Tests` | The library’s tests |
+| `audit` | The words that a finished app must not contain, the other words of the device checks, how other files use them, and the fingerprints of the files with the checks |
 | `App` | The demo app and its tests |
 | `Server` | The test server and its tests |
 | `scripts` | What `make` runs |
@@ -141,6 +159,7 @@ It is a small Swift program for tests and the demo. It must never face the inter
 - The server and the library’s rules were tested on a Mac with macOS 26.6.2.
 - The app and the drill were tested on the iPhone 17 simulator with iOS 27.3, the one version installed. The app is built for iOS 17 or later, but no earlier version was tested.
 - The Keychain’s lock can’t be tested on the simulator, which doesn’t have one. The app’s own test there shows only that a sign-in is stored, found after a restart, opened with new tokens and deleted.
+- D8 was tested on a release build for an iPhone, unsigned and never installed. D1 to D7 ran in a scrambled and stripped build too, but for the simulator.
 - D1, D4, D6 and D7 were tested against the test server on the same Mac, with the app on the simulator. The signs in D6 are made up. The debugger in D7 is real.
 - **The readings for files, the sandbox and libraries have never run,** because they need a real iPhone. A test on the Mac checks only which names of libraries count as a known tool’s.
 - **D7 is not proven on a real iPhone.**
