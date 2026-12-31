@@ -43,7 +43,9 @@ scripts/limit 120 xcrun simctl install "$id" "$copy/build/DerivedData/Build/Prod
 # D7 needs a debugger on the running app. The app says when, and the debugger ends with it.
 scripts/limit "${DRILL_LIMIT:-300}" scripts/attach-when-asked build/drill.log >build/debugger.log 2>&1 &
 debugger=$!
-trap 'kill "$debugger" 2>/dev/null || true' EXIT
+# A script that breaks off in the middle would end with the exit code of this clean-up, so only the last line makes it good.
+finished=0
+trap 'kill "$debugger" 2>/dev/null || true; [ "$finished" -eq 1 ] || exit 1' EXIT
 ran=0
 scripts/with-server --for-drills scripts/limit "${DRILL_LIMIT:-300}" xcrun simctl launch --console --terminate-running-process \
     "$id" "$app" --run-drills >build/drill.log 2>&1 || ran=$?
@@ -60,7 +62,8 @@ if [ "$ran" -ne 0 ] || [ "$searched" -ne 0 ] || [ "$judged" -ne 0 ]; then
     [ "$judged" -eq 0 ] || missing="$result"
     [[ "$missing" != *D7* ]] || missing="$missing, and what the debugger said is in build/debugger.log"
     [ "$searched" -eq 0 ] || fail "make audit stopped with $searched${missing:+, and these were not refused, or without a good control: $missing}" build/audit.log
-    fail "not refused, or without a good control: ${missing:-nothing, but the app didn't end well} (simctl ended with $ran)" build/drill.log
+    fail "not refused, or without a good control: ${missing:-nothing, but the app ended badly} (simctl ended with $ran)" build/drill.log
 fi
 echo "$result in the release build: D8 in the one for an iPhone, the others on the $simulator simulator, iOS $(scripts/limit 60 xcrun simctl list devices --json |
     jq -r --arg id "$id" '.devices | to_entries[] | select(any(.value[]; .udid == $id)) | .key | split("iOS-")[1] | gsub("-"; ".")')"
+finished=1
