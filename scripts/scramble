@@ -94,7 +94,9 @@ func scramble(into copy: URL) throws {
         guard open.isEmpty else { fail("\(path) holds words that are on neither list in audit: \(open.joined(separator: ", "))") }
         inChecks.formUnion(found)
     }
-    let seen = try list(fingerprints, in: here), renew = "shasum -a 256 \(checks.joined(separator: " ")) >\(fingerprints)"
+    let renew = "shasum -a 256 \(checks.joined(separator: " ")) >\(fingerprints)"
+    guard let seen = try? list(fingerprints, in: here)
+    else { fail("\(fingerprints) is missing. Look for new names and texts in the files with the checks, and then run: \(renew)") }
     let now = try checks.map { path in
         let file = try Data(contentsOf: here.appending(path: path))
         return SHA256.hash(data: file).map { String(format: "%02x", $0) }.joined() + "  \(path)"
@@ -172,7 +174,9 @@ func scramble(into copy: URL) throws {
     let certs = here.appending(path: "certs").path, link = copy.appending(path: "certs").path
     if (try? FileManager.default.destinationOfSymbolicLink(atPath: link)) != certs {
         try? FileManager.default.removeItem(atPath: link)
-        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: certs)
+        try? FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: certs)
+        // Another run may have made the same link in the meantime.
+        guard (try? FileManager.default.destinationOfSymbolicLink(atPath: link)) == certs else { fail("\(link) can't lead to \(certs)") }
     }
 }
 

@@ -1,8 +1,8 @@
 # Signet
 
-Signet is a small iOS sign-in library with a demo app. It proves its security by attacking itself: `make drill` runs eight attacks and shows that each one is refused.
+Signet is a small iOS sign-in library with a demo app. It proves its security by attacking itself: `make drill` runs eight drills with twelve attacks and shows that each attack is refused.
 
-**Where it stands:** the demo app signs a user in on the page of a test server and keeps the sign-in behind Face ID or Touch ID. A stored sign-in opens with new tokens from the server. The library talks only to a server whose key it knows. It tells the server what it saw on the phone, and the server decides what the phone may do. All eight attacks are refused: D1 to D7 on the simulator, and D8 in the build for an iPhone. D5 and D7 also need a run on a real iPhone and aren’t proven there.
+**Where it stands:** the demo app signs a user in on the page of a test server and keeps the sign-in behind Face ID or Touch ID. A stored sign-in opens with new tokens from the server. The library talks only to a server whose key it knows. It tells the server what it saw on the phone, and the server decides what the phone may do. All twelve attacks are refused: those of D1 to D7 on the simulator, and the one of D8 in the build for an iPhone. D5 and D7 also need a run on a real iPhone and aren’t proven there.
 
 ## Try it
 
@@ -18,9 +18,11 @@ It makes the test certificates, builds the app, starts it on the simulator and r
 make drill
 ```
 
-It attacks the library in the same simulator and shows what happened. At the end it runs `make audit`, which searches the finished app for the names of the device checks. That part needs no simulator.
+It attacks the library in the same simulator and shows what happened. At the end it runs `make audit`, which searches the finished app for the names of the device checks. That part needs no simulator. The command fails if one attack isn’t refused, if a control doesn’t succeed, or if an attack is missing.
 
-`make server` starts the test server at `https://localhost:8443` until you press Ctrl-C. Stop it before `make test` or `make drill`, because they start their own.
+**To make the attacks by hand,** run `make drill` once, so that the simulator trusts the test server. Then run `make drill-server`, open `App/Signet.xcodeproj` and start the scheme `SignetDrill` on that simulator. The tab “Drills” lists all eight drills. A tap runs one, and “Run all” runs D1 to D6 one after another. Each row then says what happened to the attack and to its control. D7 and D8 run only from the Mac, and their rows name the command. The servers stop after an hour. If a row says “Proves nothing”, look first whether `make drill-server` still runs them.
+
+`make server` starts the test server at `https://localhost:8443` until you press Ctrl-C. Stop it, and `make drill-server` too, before `make test` or `make drill`, because they start their own.
 
 **Your simulator will trust one more certificate authority:** both commands add the test authority from `certs`. `make setup` throws that authority’s key away, so nobody can sign anything else with it. Your Mac doesn’t trust it.
 
@@ -97,11 +99,11 @@ D1 to D7 run in a separate drill build of the demo app, made with the release se
 
 `make audit` builds that copy for an iPhone, unsigned, and searches the app and its debug symbols for every word. It also runs the library’s tests on the copy, because a path that comes out wrong would switch a check off without a sound.
 
-**A change to the device checks stops this step until somebody renews a fingerprint.** `DeviceReport.swift` and `DeviceReadings.swift` hold the checks, and `audit/fingerprints.txt` holds the SHA-256 fingerprint of each file. After any change to one of them, even in a comment, `scripts/scramble` and `make audit` fail. Whoever made the change then looks for new names and texts, puts each one into `audit/protected-words.txt` or `audit/known-words.txt`, and runs the command from the message.
+**A change to the device checks stops this step until somebody renews a fingerprint.** `DeviceReport.swift` and `DeviceReadings.swift` hold the checks, and `audit/fingerprints.txt` holds the SHA-256 fingerprint of each file. After any change to one of them, even in a comment, `scripts/scramble` and `make audit` fail. Whoever made the change then looks for new names and texts, and puts each one into `audit/protected-words.txt` or `audit/known-words.txt`. As soon as the lists are complete, the message shows the command that renews the fingerprints.
 
 **Nothing proves that this person looked well.** The step also stops at each word in these files that it finds on neither list. That is only a help: it doesn’t read Swift as the compiler does, so it can miss a word. A new name or text that nobody puts on the list of protected words can still be read in the app.
 
-**Other files are held to less.** The other Swift files of the library and the app may use the checks only in the ways that `audit/known-uses.txt` lists, and any other mention of a protected word stops the step. Only the drills may do more, because they never ship. The step can’t see a check that somebody writes in another file without those words, or with only the listed uses, so a new check belongs in the two files above.
+**Other files are held to less.** The other Swift files of the library and the app may use the checks only in the ways that `audit/known-uses.txt` lists, and any other mention of a protected word stops the step. Only the drills and the tests may do more, because they never ship. The step can’t see a check that somebody writes in another file without those words, or with only the listed uses, so a new check belongs in the two files above.
 
 **To ship an app like this, build it from the copy.** `scripts/scramble build/scrambled` makes it, and the project in `build/scrambled/App` is the one to build for a release. The project in `App` itself, and the package that another app imports, are not scrambled. It is no protection against a patient reader: the header `Signet-Device` and the words in it, the names of the library’s errors, such as `deviceRefused`, the app’s own messages, and the calls to the system, such as `sysctl`, can still be read. The random names stand out too, so they show that something is hidden. No secret is ever in the app.
 
@@ -133,9 +135,9 @@ If Xcode says that the app id belongs to another team, change `PRODUCT_BUNDLE_ID
 | `Sources/SignetDrills` | The attacks and the weakened versions, for the drill build only |
 | `Tests` | The library’s tests |
 | `audit` | The words that a finished app must not contain, the other words of the device checks, how other files use them, and the fingerprints of the files with the checks |
-| `App` | The demo app and its tests |
+| `App` | The demo app, the project with its drill build, and the tests of both |
 | `Server` | The test server and its tests |
-| `scripts` | What `make` runs |
+| `scripts` | What `make` runs, and `drill-iphone` for D5 and D7 on a real iPhone |
 
 The library, the app and the server use no third-party packages.
 
@@ -158,6 +160,7 @@ It is a small Swift program for tests and the demo. It must never face the inter
 - Built with Xcode 27.3 (27C47) and Swift 6.4.4.
 - The server and the library’s rules were tested on a Mac with macOS 26.6.2.
 - The app and the drill were tested on the iPhone 17 simulator with iOS 27.3, the one version installed. The app is built for iOS 17 or later, but no earlier version was tested.
+- The drill list was tested in a debug build on that simulator: a tap on D2, and “Run all”. `make drill` doesn’t use the list. It makes the same attacks in the release build.
 - The Keychain’s lock can’t be tested on the simulator, which doesn’t have one. The app’s own test there shows only that a sign-in is stored, found after a restart, opened with new tokens and deleted.
 - D8 was tested on a release build for an iPhone, unsigned and never installed. D1 to D7 ran in a scrambled and stripped build too, but for the simulator.
 - D1, D4, D6 and D7 were tested against the test server on the same Mac, with the app on the simulator. The signs in D6 are made up. The debugger in D7 is real.

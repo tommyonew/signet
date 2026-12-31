@@ -14,7 +14,9 @@ limit="${BUILD_LIMIT:-600}"
 copy=build/scrambled
 products=build/DerivedData/Build/Products/Release-iphoneos
 place="$(mkdir -p build && mktemp -d build/audit.XXXXXX)"
-trap 'rm -rf "$place"' EXIT
+# A script that breaks off in the middle would end with the exit code of this clean-up, so only the last line makes it good.
+finished=0
+trap 'rm -rf "$place"; [ "$finished" -eq 1 ] || exit 1' EXIT
 
 fail() {
     [ $# -eq 1 ] || grep -hE 'error:|✘|\*\* .* FAILED|^limit:|^scramble failed' "$2" | sort -u | head -20 >&2 || tail -20 "$2" >&2
@@ -43,7 +45,8 @@ contents() {
         cat "$file"
         if /usr/bin/file -b "$file" | grep -q Mach-O; then xcrun nm -a "$file" 2>/dev/null | xcrun swift-demangle; fi
     done < <(find "$1" -type f -print0) >"$2"
-    grep -qa __TEXT "$2" || fail "$1 holds no program"
+    # Any byte can stand before the word, and with UTF-8 grep can take the two for one character.
+    LC_ALL=C grep -qa __TEXT "$2" || fail "$1 holds no program"
 }
 
 # Prints each word that is in the contents.
@@ -106,3 +109,4 @@ echo "The normal app holds nothing from SignetDrills. The same search finds all 
 passed="$(sed -nE 's/.*Test run with ([1-9][0-9]*) tests? .*passed.*/\1/p' build/audit-tests.log)"
 [ -n "$passed" ] || fail "no library test ran on the scrambled sources" build/audit-tests.log
 echo "$passed library tests passed on the scrambled sources, on this Mac"
+finished=1

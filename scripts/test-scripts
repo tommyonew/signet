@@ -1,14 +1,24 @@
 #!/bin/bash
-# Checks the part of the D7 drill that no other test reaches without an iPhone: whether scripts/attach-when-asked finds
-# the app's request in both kinds of log. The log of an iPhone ends its lines with \r\n. A stand-in plays the debugger.
+# Checks the scripts that decide whether a drill counts: scramble, drill-result, drill, audit, setup and with-server. Each
+# must stop when something is missing, and must not break off and end well. It also checks the part of D7 that no other
+# test reaches without an iPhone: whether attach-when-asked finds the app's request in both kinds of log. The log of an
+# iPhone ends its lines with \r\n. Stand-ins play the debugger, the builds, the simulator and the servers.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+mkdir -p build
 
 place="$(mktemp -d build/script-tests.XXXXXX)"
 trap 'rm -rf "$place"' EXIT
 printf '#!/bin/bash\necho "$@"\n' >"$place/xcrun"
 chmod +x "$place/xcrun"
 passed=0
+
+# Bash reads a script line by line, so a mistake in it shows up only when the run gets there, this file included.
+for script in scripts/*; do
+    head -n 1 "$script" | grep -q bash || continue
+    bash -n "$script" || { echo "error: $script: bash can't read it" >&2; exit 1; }
+    passed=$((passed + 1))
+done
 
 # usage: check <what is checked> <log> <what the debugger must be told, or nothing if it must not come> [id of the iPhone]
 check() {
@@ -132,7 +142,7 @@ echo '// Only a comment.' >>"$checks"
 refuse "two fingerprints of one file" "must hold one line for each"
 tree
 rm "$place/tree/audit/fingerprints.txt"
-refuse "no fingerprints" "fingerprints.txt"
+refuse "no fingerprints" "audit/fingerprints.txt is missing"
 tree
 echo '// A toolsmith.' >>"$checks"
 renew
@@ -188,4 +198,138 @@ mkdir "$place/tree/mine" && echo mine >"$place/tree/mine/Package.swift"
 refuse "a folder that holds something else" "isn't an earlier copy" mine
 grep -q mine "$place/tree/mine/Package.swift" || { echo "error: scripts/scramble changed a folder that isn't its own" >&2; exit 1; }
 refuse "the sources themselves" "isn't an earlier copy" .
+
+# scripts/drill-result has to notice when any attack or its control is missing. The app writes "passed" only when the
+# attack was refused and its control succeeded. This list is written down once more on purpose.
+attacks="D1 another trusted certificate
+D2 unsigned
+D2 signed by another key
+D2 meant for another app
+D3 an old code
+D3 an old ID token
+D4 a spent refresh token
+D5 a new face
+D6 signs of a jailbreak
+D6 no report
+D7 a debugger
+D8 the names of the checks"
+# The app's attacks are in one log, and D8 in the other one.
+logs() { sed -n '/^D8/!s/.*/RESULT &: passed/p' <<<"$attacks" >"$place/app.log"; echo "RESULT D8 the names of the checks: passed" >"$place/mac.log"; }
+# usage: judge <what is checked> <0 or 1, how the script must end> <what it must say>
+judge() {
+    local said ended=0
+    said="$(scripts/drill-result "$place/app.log" "$place/mac.log" 2>&1)" || ended=$?
+    [ "$ended" -eq "$2" ] && [[ "$said" == *"$3"* ]] || { echo "error: $1: scripts/drill-result ended with $ended and said: $said" >&2; exit 1; }
+    passed=$((passed + 1))
+}
+
+logs
+printf 'D1  A title\n    a line of the report\nRESULT passed\n' >>"$place/app.log"
+judge "every attack was refused" 0 "8 of 8 drills are built, and all 12 attacks were refused"
+while IFS= read -r attack; do
+    logs
+    sed -i '' "/^RESULT $attack:/d" "$place/app.log" "$place/mac.log"
+    judge "$attack is missing" 1 "$attack"
+    logs
+    sed -i '' "s/^RESULT $attack: passed/RESULT $attack: failed/" "$place/app.log" "$place/mac.log"
+    judge "$attack failed" 1 "$attack"
+done <<<"$attacks"
+logs
+echo "RESULT D4 a spent refresh token: failed" >>"$place/app.log"
+judge "an attack that passed and failed" 1 "D4 a spent refresh token"
+logs
+echo "RESULT D9 something new: passed" >>"$place/app.log"
+judge "an attack that isn't on the list" 1 "D9 something new"
+: >"$place/app.log"
+: >"$place/mac.log"
+judge "logs without a result" 1 "D1 another trusted certificate"
+logs
+rm "$place/mac.log"
+judge "a log that is missing" 1 "D8 the names of the checks"
+logs
+echo "RESULT D4 a spent refresh token: passed" >>"$place/app.log"
+judge "an attack that passed twice" 1 "D4 a spent refresh token"
+logs
+sed -i '' '1{h;d;};2G' "$place/app.log"
+judge "attacks in another order" 1 "in another order"
+
+# scripts/drill itself, with stand-ins for the builds, the simulator, the servers and the audit. It must believe the logs
+# only as far as scripts/drill-result does, and never end well when something went wrong.
+stage="$place/stage"
+mkdir -p "$stage/scripts" "$stage/bin"
+cp scripts/drill scripts/drill-result "$stage/scripts/"
+stand_in() { printf '#!/bin/bash\n%s\n' "$2" >"$stage/$1"; chmod +x "$stage/$1"; }
+for name in scripts/setup scripts/simulator-ready scripts/scramble scripts/attach-when-asked bin/xcodebuild bin/swift; do stand_in "$name" 'exit 0'; done
+stand_in scripts/simulator-id 'echo made-up'
+stand_in scripts/limit 'shift; exec "$@"'
+stand_in scripts/with-server 'shift; exec "$@"'
+stand_in scripts/audit 'cat ../mac.log; exit "$(cat audit-ends-with)"'
+stand_in bin/xcrun 'case "$*" in
+*" launch "*) cat ../app.log; exit "$(cat app-ends-with)" ;;
+*" list devices "*) echo "{\"devices\":{\"com.apple.CoreSimulator.SimRuntime.iOS-1-2\":[{\"udid\":\"made-up\"}]}}" ;;
+esac'
+# usage: play <what is checked> <0 or 1, how the drill must end> <what it must say> [how the app ends] [how the audit ends]
+play() {
+    local said ended=0
+    echo "${4:-0}" >"$stage/app-ends-with"
+    echo "${5:-0}" >"$stage/audit-ends-with"
+    said="$(PATH="$PWD/$stage/bin:$PATH" "$stage/scripts/drill" 2>&1)" || ended=$?
+    [ "$ended" -eq "$2" ] && [[ "$said" == *"$3"* ]] || { echo "error: $1: scripts/drill ended with $ended and said: $said" >&2; exit 1; }
+    passed=$((passed + 1))
+}
+without() { logs; sed -i '' "/^RESULT $1:/d" "$place/app.log" "$place/mac.log"; }
+
+logs
+play "a drill run without a fault" 0 "all 12 attacks were refused in the release build: D8 in the one for an iPhone, the others on the iPhone 17 simulator, iOS 1.2"
+play "an app that ends badly" 1 "make drill failed" 1
+play "an audit that ends badly" 1 "make audit stopped with 1" 0 1
+without "D3 an old code"
+play "an attack that is missing" 1 "without a good control: D3 an old code"
+play "an attack that is missing, and an app that ends badly" 1 "without a good control: D3 an old code" 1
+without "D7 a debugger"
+play "a debugger that is missing" 1 "what the debugger said is in build/debugger.log"
+without "D8 the names of the checks"
+play "an audit without a result" 1 "without a good control: D8 the names of the checks"
+logs
+# Bash gives the clean-up at the end the last word, and that ends well.
+sed -i '' '$d' "$stage/scripts/drill"
+printf '%s\n' 'echo "${nothing:-a quote that isn'"'"'t closed}"' >>"$stage/scripts/drill"
+play "a drill run that breaks off" 1 ""
+
+# The other scripts with a clean-up at the end. Each copy breaks off as soon as its clean-up is set.
+cut="$place/cut"
+mkdir -p "$cut/scripts" "$cut/Server/.build/debug"
+printf '#!/bin/bash\nshift\nexec "$@"\n' >"$cut/scripts/limit"
+chmod +x "$cut/scripts/limit"
+for name in audit setup with-server; do
+    sed '/^trap .* EXIT$/q' "scripts/$name" >"$cut/scripts/$name"
+    grep -q '^trap .* EXIT$' "$cut/scripts/$name" || { echo "error: scripts/$name has no clean-up at the end any more" >&2; exit 1; }
+    printf '%s\n' 'echo "${nothing:-a quote that isn'"'"'t closed}"' >>"$cut/scripts/$name"
+    chmod +x "$cut/scripts/$name"
+    if "$cut/scripts/$name" true >"$place/said" 2>&1; then echo "error: scripts/$name breaks off and ends well" >&2; exit 1; fi
+    grep -q 'unexpected EOF' "$place/said" || { echo "error: scripts/$name didn't break off where it should: $(cat "$place/said")" >&2; exit 1; }
+    passed=$((passed + 1))
+done
+
+# scripts/with-server ends as its command does. A stand-in plays the server.
+cp scripts/with-server "$cut/scripts/"
+printf '#!/bin/bash\necho Listening\nexec sleep 30\n' >"$cut/Server/.build/debug/signet-server"
+chmod +x "$cut/Server/.build/debug/signet-server"
+for wanted in 0 7; do
+    ended=0
+    "$cut/scripts/with-server" --for-drills bash -c "exit $wanted" >"$place/said" 2>&1 || ended=$?
+    [ "$ended" -eq "$wanted" ] || { echo "error: a command ended with $wanted, and scripts/with-server with $ended: $(cat "$place/said")" >&2; exit 1; }
+    passed=$((passed + 1))
+done
+
+# scripts/audit makes sure that it reads a program. Any byte can stand before a word there, and in a terminal with UTF-8,
+# grep can take that byte and the word's first letter for one character.
+{ sed '/^# Prints each word/,$d' scripts/audit; printf '%s\n' 'contents "$1" "$place/all"' 'finished=1'; } >"$cut/scripts/audit"
+mkdir "$cut/program" "$cut/text"
+printf '\xd4__TEXT\n' >"$cut/program/file"
+echo 'only text' >"$cut/text/file"
+LC_ALL=en_US.UTF-8 "$cut/scripts/audit" program >"$place/said" 2>&1 || { echo "error: a program: scripts/audit said: $(cat "$place/said")" >&2; exit 1; }
+if "$cut/scripts/audit" text >"$place/said" 2>&1; then echo "error: scripts/audit takes a text for a program" >&2; exit 1; fi
+grep -q 'text holds no program' "$place/said" || { echo "error: a text: scripts/audit said: $(cat "$place/said")" >&2; exit 1; }
+passed=$((passed + 2))
 echo "$passed script checks passed on this Mac"

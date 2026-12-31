@@ -35,7 +35,9 @@ settings() {
 }
 
 new="$(mktemp -d build/setup.XXXXXX)"
-trap 'rm -rf "$new"' EXIT
+# A script that breaks off in the middle would end with the exit code of this clean-up, so only the end makes it good.
+finished=0
+trap 'rm -rf "$new"; [ "$finished" -eq 1 ] || exit 1' EXIT
 
 good() {
     [ -s certs/passphrase ] && [ -s certs/ca.pem ] && [ -s certs/pins ] && [ -s certs/pins.xcconfig ] || return 1
@@ -50,6 +52,7 @@ good() {
 }
 if good; then
     echo "The certificates in certs/ are still good."
+    finished=1
     exit 0
 fi
 
@@ -102,3 +105,4 @@ kept=(ca.pem passphrase pins pins.xcconfig {server,next,other}.{pem,p12})
 (cd certs && rm -f "${kept[@]}")
 (cd "$new" && mv "${kept[@]}" ../../certs/)
 echo "Made a test authority and three certificates for localhost in certs/. They last 90 days."
+finished=1

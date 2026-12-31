@@ -8,19 +8,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# The attacks that must be made, in this order. One that goes missing fails the run.
-wanted="D1 another trusted certificate
-D2 unsigned
-D2 signed by another key
-D2 meant for another app
-D3 an old code
-D3 an old ID token
-D4 a spent refresh token
-D5 a new face
-D6 signs of a jailbreak
-D6 no report
-D7 a debugger
-D8 the names of the checks"
 # How the lines of the report start.
 report='^(D[0-9]+  |    )'
 simulator="${SIMULATOR:-iPhone 17}"
@@ -56,7 +43,9 @@ scripts/limit 120 xcrun simctl install "$id" "$copy/build/DerivedData/Build/Prod
 # D7 needs a debugger on the running app. The app says when, and the debugger ends with it.
 scripts/limit "${DRILL_LIMIT:-300}" scripts/attach-when-asked build/drill.log >build/debugger.log 2>&1 &
 debugger=$!
-trap 'kill "$debugger" 2>/dev/null || true' EXIT
+# A script that breaks off in the middle would end with the exit code of this clean-up, so only the last line makes it good.
+finished=0
+trap 'kill "$debugger" 2>/dev/null || true; [ "$finished" -eq 1 ] || exit 1' EXIT
 ran=0
 scripts/with-server --for-drills scripts/limit "${DRILL_LIMIT:-300}" xcrun simctl launch --console --terminate-running-process \
     "$id" "$app" --run-drills >build/drill.log 2>&1 || ran=$?
@@ -66,12 +55,15 @@ grep -E "$report" build/drill.log || true
 searched=0
 scripts/audit >build/audit.log 2>&1 || searched=$?
 grep -v '^RESULT' build/audit.log || true
-passed="$(sed -nE 's/^RESULT (D[0-9]+ .*): passed$/\1/p' build/drill.log build/audit.log)"
-if [ "$ran" -ne 0 ] || [ "$searched" -ne 0 ] || [ "$passed" != "$wanted" ]; then
-    missing="$(grep -vxF -- "$passed" <<<"$wanted" | paste -sd ',' - | sed 's/,/, /g')" || true
+judged=0
+result="$(scripts/drill-result build/drill.log build/audit.log)" || judged=$?
+if [ "$ran" -ne 0 ] || [ "$searched" -ne 0 ] || [ "$judged" -ne 0 ]; then
+    missing=
+    [ "$judged" -eq 0 ] || missing="$result"
     [[ "$missing" != *D7* ]] || missing="$missing, and what the debugger said is in build/debugger.log"
     [ "$searched" -eq 0 ] || fail "make audit stopped with $searched${missing:+, and these were not refused, or without a good control: $missing}" build/audit.log
-    fail "not refused, or without a good control: ${missing:-nothing on the list in scripts/drill, so the list is wrong} (simctl ended with $ran)" build/drill.log
+    fail "not refused, or without a good control: ${missing:-nothing, but the app ended badly} (simctl ended with $ran)" build/drill.log
 fi
-echo "$(cut -d ' ' -f 1 <<<"$wanted" | sort -u | wc -l | tr -d ' ') of 8 drills are built, and all $(wc -l <<<"$wanted" | tr -d ' ') attacks were refused in the release build: D8 in the one for an iPhone, the others on the $simulator simulator, iOS $(scripts/limit 60 xcrun simctl list devices --json |
+echo "$result in the release build: D8 in the one for an iPhone, the others on the $simulator simulator, iOS $(scripts/limit 60 xcrun simctl list devices --json |
     jq -r --arg id "$id" '.devices | to_entries[] | select(any(.value[]; .udid == $id)) | .key | split("iOS-")[1] | gsub("-"; ".")')"
+finished=1
