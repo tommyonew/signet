@@ -1,15 +1,21 @@
 #!/bin/bash
-# Checks the scripts that decide whether a drill counts: scramble, drill-result, drill, audit, setup and with-server. Each
-# must stop when something is missing, and must not break off and end well. It also checks the part of D7 that no other
-# test reaches without an iPhone: whether attach-when-asked finds the app's request in both kinds of log. The log of an
-# iPhone ends its lines with \r\n. Stand-ins play the debugger, the builds, the simulator and the servers.
+# Checks the scripts that decide whether a drill counts: scramble, drill-result, drill, drill-iphone, audit, setup and
+# with-server. Each must stop when something is missing, and must not break off and end well. It also checks the part of D7
+# that no other test reaches without an iPhone: whether attach-when-asked finds the app's request in both kinds of log, and
+# what it tells the debugger. The log of an iPhone ends its lines with \r\n. Stand-ins play the debugger, the builds, the
+# simulator, the iPhone and the servers, so nothing here touches a real iPhone.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build
 
 place="$(mktemp -d build/script-tests.XXXXXX)"
 trap 'rm -rf "$place"' EXIT
-printf '#!/bin/bash\necho "$@"\n' >"$place/xcrun"
+cat >"$place/xcrun" <<'END'
+#!/bin/bash
+echo "$@"
+# An input that has ended can be read at once, and one that stays open can't.
+perl -e 'my $in = ""; vec($in, 0, 1) = 1; print select($in, undef, undef, 0.5) ? "Its input ends.\n" : "Its input stays open.\n"'
+END
 chmod +x "$place/xcrun"
 passed=0
 
@@ -20,7 +26,7 @@ for script in scripts/*; do
     passed=$((passed + 1))
 done
 
-# usage: check <what is checked> <log> <what the debugger must be told, or nothing if it must not come> [id of the iPhone]
+# usage: check <what is checked> <log> <what the debugger must be told, or nothing if it must not come> [<id of the iPhone> <the app's file>]
 check() {
     local name="$1" log="$2" wanted="$3" told
     shift 3
@@ -37,9 +43,33 @@ check() {
 }
 
 check "a log of the simulator" 'one line\nDEBUGGER WANTED 41.\nanother\n' '--attach-pid 41 '
-check "a log of an iPhone" 'one line\r\nDEBUGGER WANTED 42.\r\nanother\r\n' 'attach --pid 42 ' made-up-id
-check "the id of the iPhone" 'DEBUGGER WANTED 43.\r\n' 'device select made-up-id ' made-up-id
+check "a log of an iPhone" 'one line\r\nDEBUGGER WANTED 42.\r\nanother\r\n' 'attach --pid 42 ' made-up-id made-up-app
+check "the id of the iPhone" 'DEBUGGER WANTED 43.\r\n' 'device select made-up-id ' made-up-id made-up-app
 check "a log without a request" 'DEBUGGER WANTED\nDEBUGGER WANTED 4x.\nNO DEBUGGER WANTED 44.\n' ''
+# The whole command. On the simulator, the debugger ends by itself. On an iPhone, it attaches while it reads its next
+# command, and it takes the app with it if it ends too early. So there is no --batch, the input stays open, and a hook lets the
+# app go on. It would read all symbols from the phone, for many minutes, unless its target exists before.
+whole() {
+    [ "$told" = "$2" ] || { echo "error: $1: the debugger was told '$told'" >&2; exit 1; }
+    passed=$((passed + 1))
+}
+printf 'DEBUGGER WANTED 45.\r\n' >"$place/log"
+told="$(PATH="$PWD/$place:$PATH" scripts/limit 20 scripts/attach-when-asked "$place/log")" || true
+whole "the whole command on the simulator" "lldb --no-lldbinit --batch --attach-pid 45 --one-line continue
+Its input ends."
+told="$(PATH="$PWD/$place:$PATH" scripts/limit 20 scripts/attach-when-asked "$place/log" made-up-id made-up-app)" || true
+whole "the whole command on an iPhone" "lldb --one-line settings set target.preload-symbols false\
+ --one-line settings set target.memory-module-load-level minimal\
+ --one-line target create --no-dependents \"made-up-app\"\
+ --one-line device select made-up-id\
+ --one-line target stop-hook add --auto-continue true --one-liner 'process status'\
+ --one-line device process attach --pid 45 --no-lldbinit
+Its input stays open."
+if PATH="$PWD/$place:$PATH" scripts/limit 2 scripts/attach-when-asked "$place/log" made-up-id 2>/dev/null | grep -q attach; then
+    echo "error: an iPhone without the app's file: the debugger came" >&2
+    exit 1
+fi
+passed=$((passed + 1))
 # The number may be longer, and another process would get the debugger.
 check "a log that isn't written to its end" 'DEBUGGER WANTED 4' ''
 # scripts/scramble has to stop when a check could stay readable. Each of these begins with a small tree that is right.
@@ -301,12 +331,13 @@ cut="$place/cut"
 mkdir -p "$cut/scripts" "$cut/Server/.build/debug"
 printf '#!/bin/bash\nshift\nexec "$@"\n' >"$cut/scripts/limit"
 chmod +x "$cut/scripts/limit"
-for name in audit setup with-server; do
+for name in audit setup with-server drill-iphone; do
     sed '/^trap .* EXIT$/q' "scripts/$name" >"$cut/scripts/$name"
     grep -q '^trap .* EXIT$' "$cut/scripts/$name" || { echo "error: scripts/$name has no clean-up at the end any more" >&2; exit 1; }
     printf '%s\n' 'echo "${nothing:-a quote that isn'"'"'t closed}"' >>"$cut/scripts/$name"
     chmod +x "$cut/scripts/$name"
-    if "$cut/scripts/$name" true >"$place/said" 2>&1; then echo "error: scripts/$name breaks off and ends well" >&2; exit 1; fi
+    # The stand-in for xcrun keeps the copy away from a real iPhone.
+    if TEAM=made-up PATH="$PWD/$place:$PATH" "$cut/scripts/$name" "$([ "$name" = drill-iphone ] && echo debugger || echo true)" >"$place/said" 2>&1; then echo "error: scripts/$name breaks off and ends well" >&2; exit 1; fi
     grep -q 'unexpected EOF' "$place/said" || { echo "error: scripts/$name didn't break off where it should: $(cat "$place/said")" >&2; exit 1; }
     passed=$((passed + 1))
 done
@@ -332,4 +363,52 @@ LC_ALL=en_US.UTF-8 "$cut/scripts/audit" program >"$place/said" 2>&1 || { echo "e
 if "$cut/scripts/audit" text >"$place/said" 2>&1; then echo "error: scripts/audit takes a text for a program" >&2; exit 1; fi
 grep -q 'text holds no program' "$place/said" || { echo "error: a text: scripts/audit said: $(cat "$place/said")" >&2; exit 1; }
 passed=$((passed + 2))
+
+# scripts/drill-iphone itself, with stand-ins for the build, the iPhone and the debugger. The app asks for a debugger and goes
+# on only when it has come. The debugger stays, as the real one does, until the script stops it.
+phone="$place/phone"
+mkdir -p "$phone/scripts" "$phone/bin"
+cp scripts/drill-iphone scripts/attach-when-asked scripts/limit "$phone/scripts/"
+for name in scripts/setup scripts/scramble bin/xcodebuild; do printf '#!/bin/bash\nexit 0\n' >"$phone/$name"; done
+cat >"$phone/bin/codesign" <<'END'
+#!/bin/bash
+echo '<plist version="1.0"><dict><key>get-task-allow</key><true/></dict></plist>'
+END
+cat >"$phone/bin/xcrun" <<'END'
+#!/bin/bash
+echo "$*" >>told
+case "$*" in
+"devicectl list devices "*)
+    echo '{"result":{"devices":[{"identifier":"made-up-uuid","hardwareProperties":{"reality":"physical","deviceType":"iPhone","udid":"made-up-id","marketingName":"iPhone Made-up"},"deviceProperties":{"bootState":"booted","osVersionNumber":"1.2"}}]}}' >"${!#}" ;;
+*" launch "*"--watch-for-debugger")
+    printf 'DEBUGGER WANTED 51.\r\n'
+    for _ in $(seq 30); do [ ! -s debugger ] || break; sleep 0.1; done
+    if [ -s debugger ]; then cat app-says; fi ;;
+*" launch "*) cat app-says ;;
+lldb*) echo $$ >debugger; exec sleep 30 ;;
+esac
+END
+chmod +x "$phone"/scripts/* "$phone"/bin/*
+# usage: attack <what is checked> <mode> <what the app says> <0 or 1, how the script must end> <what it must say>
+attack() {
+    local said ended=0
+    rm -f "$phone/told" "$phone/debugger"
+    printf '%b' "$3" >"$phone/app-says"
+    said="$(cd "$phone" && TEAM=made-up PATH="$PWD/bin:$PATH" scripts/drill-iphone "$2" 2>&1)" || ended=$?
+    [ "$ended" -eq "$4" ] && [[ "$said" == *"$5"* ]] || { echo "error: $1: scripts/drill-iphone ended with $ended and said: $said" >&2; exit 1; }
+    passed=$((passed + 1))
+}
+attack "D7 on an iPhone" debugger 'RESULT passed\r\n' 0 "The library saw the debugger on a real iPhone: iPhone Made-up, iOS 1.2"
+grep -q 'target create --no-dependents "build/scrambled/.*/SignetDrill.app/SignetDrill" --one-line device select made-up-uuid ' "$phone/told" ||
+    { echo "error: D7 on an iPhone: the debugger was told: $(grep lldb "$phone/told")" >&2; exit 1; }
+for _ in $(seq 50); do kill -0 "$(cat "$phone/debugger")" 2>/dev/null || break; sleep 0.1; done
+if kill -0 "$(cat "$phone/debugger")" 2>/dev/null; then echo "error: D7 on an iPhone: the debugger is still there" >&2; exit 1; fi
+if [ -n "$(find "$phone/build" -type p)" ]; then echo "error: D7 on an iPhone: the debugger's input is still in build" >&2; exit 1; fi
+passed=$((passed + 3))
+attack "D7 on an iPhone, when the library doesn't see the debugger" debugger 'RESULT failed\r\n' 1 "this part did not pass"
+attack "D7 on an iPhone, when the app breaks off" debugger '' 1 "this part did not pass"
+attack "the first half of D5" save 'RESULT passed\r\n' 0 "Now add a face"
+attack "the first half of D5, when it fails" save 'RESULT failed\r\n' 1 "this part did not pass"
+attack "the second half of D5" open 'RESULT passed\r\n' 0 "D5 passed on a real iPhone: iPhone Made-up, iOS 1.2"
+attack "the second half of D5, when it fails" open 'RESULT failed\r\n' 1 "this part did not pass"
 echo "$passed script checks passed on this Mac"

@@ -13,12 +13,18 @@ open) half=--open-after-new-face ;;
 debugger) half=--watch-for-debugger ;;
 *) echo "usage: TEAM=<your team id> scripts/drill-iphone save | open | debugger" >&2; exit 2 ;;
 esac
+[ "$half" = --open-after-new-face ] || [ -n "${TEAM:-}" ] || { echo "Set TEAM to the id of your developer team." >&2; exit 2; }
 
 fail() {
     grep -hE 'error:|ERROR:|\*\* .* FAILED|^limit:' "$2" | sort -u | head -20 >&2 || tail -20 "$2" >&2
     echo "The drill on the iPhone failed: $1. Full log: $2" >&2
     exit 1
 }
+
+debugger=
+# A script that breaks off in the middle would end with the exit code of this clean-up, so only the last line makes it good.
+finished=0
+trap '[ -z "$debugger" ] || kill "$debugger" 2>/dev/null || true; [ "$finished" -eq 1 ] || exit 1' EXIT
 
 mkdir -p build
 rm -f build/devices.json
@@ -32,7 +38,6 @@ phone="$(jq -r '[.result.devices[]
 read -r id identifier phone <<<"$phone"
 
 if [ "$half" != --open-after-new-face ]; then
-    [ -n "${TEAM:-}" ] || { echo "Set TEAM to the id of your developer team." >&2; exit 2; }
     # The app is built from the scrambled sources, as one that ships.
     copy=build/scrambled
     scripts/setup >/dev/null
@@ -54,11 +59,10 @@ if [ "$half" != --open-after-new-face ]; then
 fi
 if [ "$half" = --watch-for-debugger ]; then
     : >build/iphone.log
-    # The first time, the debugger reads the libraries of that iPhone, which can take minutes.
-    DRILL_LIMIT="${DRILL_LIMIT:-600}"
-    scripts/limit "$DRILL_LIMIT" scripts/attach-when-asked build/iphone.log "$identifier" >build/debugger.log 2>&1 &
+    # The app waits five minutes for the debugger.
+    DRILL_LIMIT="${DRILL_LIMIT:-360}"
+    scripts/limit "$DRILL_LIMIT" scripts/attach-when-asked build/iphone.log "$identifier" "$built/SignetDrill" >build/debugger.log 2>&1 &
     debugger=$!
-    trap 'kill "$debugger" 2>/dev/null || true' EXIT
 else
     echo "Look at the iPhone now. It asks for your face, up to three times for each item."
 fi
@@ -76,3 +80,4 @@ elif [ "$half" = --save-for-faces ]; then
 else
     echo "D5 passed on a real iPhone: $phone"
 fi
+finished=1

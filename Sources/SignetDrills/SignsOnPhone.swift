@@ -3,7 +3,7 @@ import SignetData
 import SignetDomain
 
 /// The device checks on a real iPhone, where all four readings are real. The phone can't reach the test server, so this shows
-/// what the library would report: nothing at first, and then the debugger that a person attaches.
+/// what the library would report: nothing at first, and then the debugger that `scripts/drill-iphone` attaches.
 enum SignsOnPhone {
     static func watch() async -> Bool {
         let device = DeviceReadings(), first = DeviceReport(device).text
@@ -13,7 +13,7 @@ enum SignsOnPhone {
             return false
         }
         say("DEBUGGER WANTED \(getpid()).")
-        // The first time, the debugger may need minutes to get to know this iPhone.
+        // The debugger reads a part of the system from the phone first, so it may need a while.
         for _ in 1...3000 where !device.hasDebugger { try? await Task.sleep(for: .milliseconds(100)) }
         let second = DeviceReport(device).text
         say("D7  With a debugger, the library reports: \(second)")

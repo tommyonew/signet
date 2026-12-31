@@ -2,7 +2,7 @@
 
 Signet is a small iOS sign-in library with a demo app. It proves its security by attacking itself: `make drill` runs eight drills with twelve attacks and shows that each attack is refused.
 
-**Where it stands:** the demo app signs a user in on the page of a test server and keeps the sign-in behind Face ID or Touch ID. A stored sign-in opens with new tokens from the server. The library talks only to a server whose key it knows. It tells the server what it saw on the phone, and the server decides what the phone may do. All twelve attacks are refused: those of D1 to D7 on the simulator, and the one of D8 in the build for an iPhone. D5 and D7 also need a run on a real iPhone and aren’t proven there.
+**Where it stands:** the demo app signs a user in on the page of a test server and keeps the sign-in behind Face ID or Touch ID. A stored sign-in opens with new tokens from the server. The library talks only to a server whose key it knows. It tells the server what it saw on the phone, and the server decides what the phone may do. All twelve attacks are refused: those of D1 to D7 on the simulator, and the one of D8 in the build for an iPhone. D7 also passed on a real iPhone. D5 still needs a run on one and isn’t proven there.
 
 ## Try it
 
@@ -121,7 +121,7 @@ scripts/drill-iphone open
 TEAM=<your team id> scripts/drill-iphone debugger
 ```
 
-It builds the drill app, starts it and attaches `lldb`. The library must report no sign at first, and then the debugger. The phone can’t reach the test server, so this shows the report and not the server’s answer to it. This command has never run. `make test` checks only that it finds the app’s request for a debugger in the log.
+It builds the drill app, starts it and attaches `lldb`. The library must report no sign at first, and then the debugger. The phone can’t reach the test server, so this shows the report and not the server’s answer to it. `make test` checks this part without a phone: that the script finds the app’s request in the log, and what it tells the debugger.
 
 If Xcode says that the app id belongs to another team, change `PRODUCT_BUNDLE_IDENTIFIER` in the project and `app` in the script to one of your own. The drill stores a made-up text in the phone’s own Keychain, because the phone can’t reach the test server. Other apps that depend on Face ID may ask for a new sign-in afterwards.
 
@@ -164,8 +164,8 @@ It is a small Swift program for tests and the demo. It must never face the inter
 - The Keychain’s lock can’t be tested on the simulator, which doesn’t have one. The app’s own test there shows only that a sign-in is stored, found after a restart, opened with new tokens and deleted.
 - D8 was tested on a release build for an iPhone, unsigned and never installed. D1 to D7 ran in a scrambled and stripped build too, but for the simulator.
 - D1, D4, D6 and D7 were tested against the test server on the same Mac, with the app on the simulator. The signs in D6 are made up. The debugger in D7 is real.
-- **The readings for files, the sandbox and libraries have never run,** because they need a real iPhone. A test on the Mac checks only which names of libraries count as a known tool’s.
-- **D7 is not proven on a real iPhone.**
+- D7 also passed on a real iPhone, an iPhone 11 with iOS 27.3.1, in the scrambled release build. All four readings ran there. Without a debugger they reported no sign, and with `lldb` attached only the debugger. This shows the report, not the server’s answer to it.
+- **The readings for files, the sandbox and libraries have never seen a jailbroken phone.** On that iPhone they raised no false alarm, and that is all that is shown. A test on the Mac checks which names of libraries count as a known tool’s.
 - **D5 is not proven on a real iPhone.** It was tried once, on an iPhone 11 with iOS 27.3.1. Both test items were stored, and both opened with the enrolled face. After a second face was added, the library’s item was gone, as it should be. But the control stayed closed too, for a reason that isn’t known, so the attack proved nothing. The drill was repaired since, and the attack hasn’t been repeated.
-- Nothing else was tested on a real iPhone. The sign-in, the refresh and the device checks were not.
+- Nothing else was tested on a real iPhone. The sign-in and the refresh were not.
 - The GitHub Actions file, `.github/workflows/checks.yml`, has never run. It is unproven until the first push.
