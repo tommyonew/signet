@@ -41,6 +41,16 @@ struct Report: Sendable {
     let drill: Drill
     let results: [Result]
 
+    var hasPassed: Bool { !results.isEmpty && results.allSatisfy(\.hasPassed) }
+
+    /// What the results mean, for somebody who doesn't know the drill.
+    var verdict: String {
+        if hasPassed { return "Passed. Every attack was refused, and every control succeeded." }
+        return results.contains { $0.real == .succeeded }
+            ? "Not refused. The library let an attack through."
+            : "Proves nothing. An attack didn’t take place, or its control didn’t succeed."
+    }
+
     var lines: [String] {
         ["\(drill.id)  \(drill.title)"] + results.flatMap { result in
             [

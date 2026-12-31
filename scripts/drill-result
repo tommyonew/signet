@@ -1,0 +1,36 @@
+#!/bin/bash
+# Reads the logs of the drills and says whether every attack was made and refused, with a control that succeeded. The app
+# and `make audit` write one line for each attack, and `passed` only if both are true.
+# usage: scripts/drill-result <log> [<log> ...]
+set -euo pipefail
+
+# The attacks that must be made, in this order. One that goes missing fails the run.
+wanted="D1 another trusted certificate
+D2 unsigned
+D2 signed by another key
+D2 meant for another app
+D3 an old code
+D3 an old ID token
+D4 a spent refresh token
+D5 a new face
+D6 signs of a jailbreak
+D6 no report
+D7 a debugger
+D8 the names of the checks"
+
+[ $# -gt 0 ] || { echo "usage: scripts/drill-result <log> [<log> ...]" >&2; exit 2; }
+# A log that is missing has no lines, so its attacks are missing too.
+results="$(cat -- "$@" 2>/dev/null | sed -nE 's/^RESULT (D[0-9]+ .*)$/\1/p')" || true
+if [ "$results" != "$(sed 's/$/: passed/' <<<"$wanted")" ]; then
+    wrong=()
+    while IFS= read -r attack; do
+        [ "$(grep -F -- "$attack: " <<<"$results")" = "$attack: passed" ] || wrong+=("$attack")
+    done <<<"$wanted"
+    while IFS= read -r result; do
+        [ -z "$result" ] || grep -qxF -- "${result%: *}" <<<"$wanted" || wrong+=("${result%: *} (not on the list in scripts/drill-result)")
+    done <<<"$results"
+    [ ${#wrong[@]} -gt 0 ] || wrong=("nothing, but the attacks were made in another order")
+    printf '%s\n' "${wrong[@]}" | paste -sd ',' - | sed 's/,/, /g'
+    exit 1
+fi
+echo "$(cut -d ' ' -f 1 <<<"$wanted" | sort -u | wc -l | tr -d ' ') of 8 drills are built, and all $(wc -l <<<"$wanted" | tr -d ' ') attacks were refused"
