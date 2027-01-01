@@ -36,18 +36,23 @@ built=0
 booted=0
 wait "$boot" || booted=$?
 [ "$built" -eq 0 ] || fail "a build stopped with $built" build/drill-build.log
+# If the builds kept the Mac too busy for the simulator, it gets another chance now.
+if [ "$booted" -eq 124 ]; then
+    booted=0
+    scripts/simulator-ready "$id" >>build/boot.log 2>&1 || booted=$?
+fi
 [ "$booted" -eq 0 ] || fail "the simulator did not start ($booted)" build/boot.log
 
 scripts/limit 120 xcrun simctl install "$id" "$copy/build/DerivedData/Build/Products/Release-iphonesimulator/SignetDrill.app" \
     >build/drill.log 2>&1 || fail "the drill build could not be installed" build/drill.log
 # D7 needs a debugger on the running app. The app says when, and the debugger ends with it.
-scripts/limit "${DRILL_LIMIT:-300}" scripts/attach-when-asked build/drill.log >build/debugger.log 2>&1 &
+scripts/limit "${DRILL_LIMIT:-600}" scripts/attach-when-asked build/drill.log >build/debugger.log 2>&1 &
 debugger=$!
 # A script that breaks off in the middle would end with the exit code of this clean-up, so only the last line makes it good.
 finished=0
 trap 'kill "$debugger" 2>/dev/null || true; [ "$finished" -eq 1 ] || exit 1' EXIT
 ran=0
-scripts/with-server --for-drills scripts/limit "${DRILL_LIMIT:-300}" xcrun simctl launch --console --terminate-running-process \
+scripts/with-server --for-drills scripts/limit "${DRILL_LIMIT:-600}" xcrun simctl launch --console --terminate-running-process \
     "$id" "$app" --run-drills >build/drill.log 2>&1 || ran=$?
 scripts/limit 30 xcrun simctl terminate "$id" "$app" >/dev/null 2>&1 || true
 

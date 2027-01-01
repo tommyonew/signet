@@ -51,6 +51,11 @@ built=0
 booted=0
 wait "$boot" || booted=$?
 [ "$built" -eq 0 ] || fail "a build stopped with $built" build/build.log
+# If the builds kept the Mac too busy for the simulator, it gets another chance now.
+if [ "$booted" -eq 124 ]; then
+    booted=0
+    scripts/simulator-ready "$id" >>build/boot.log 2>&1 || booted=$?
+fi
 [ "$booted" -eq 0 ] || fail "the simulator did not start ($booted)" build/boot.log
 
 limit="${TEST_LIMIT:-600}"

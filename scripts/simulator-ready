@@ -7,4 +7,10 @@ cd "$(dirname "$0")/.."
 
 id="${1:?usage: scripts/simulator-ready <id>}"
 scripts/limit "${BOOT_LIMIT:-600}" xcrun simctl bootstatus "$id" -b
-scripts/limit 60 xcrun simctl keychain "$id" add-root-cert certs/ca.pem
+# Right after the start, or while the Mac is building, this call can hang. Then it gets two more tries.
+for _ in 1 2 3; do
+    trusted=0
+    scripts/limit "${TRUST_LIMIT:-120}" xcrun simctl keychain "$id" add-root-cert certs/ca.pem || trusted=$?
+    [ "$trusted" -eq 124 ] || break
+done
+exit "$trusted"

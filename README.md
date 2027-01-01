@@ -195,7 +195,7 @@ It is a small Swift program for tests and the demo. It must never face the inter
 - **The readings for files, the sandbox and libraries have never seen a jailbroken phone.** On that iPhone they raised no false alarm, and that is all that is shown. A test on the Mac checks which names of libraries count as a known tool’s.
 - D5 also passed on a real iPhone, the same iPhone 11, in the scrambled release build. Two test items were stored with one enrolled face, and both opened with it. After a second face was added, the library’s item was gone, and the control still opened with a face. A new item was then stored and opened. This shows the lock in the phone’s own Keychain with a made-up text, not a sign-in with the server. On an earlier try, the control had stayed closed for a reason that isn’t known, so that try proved nothing. The drill asked for a face only once then, and it asks up to three times now.
 - Nothing else was tested on a real iPhone. The sign-in and the refresh were not.
-- GitHub Actions runs `make test` after every push, and then `make drill` if that passed, on one of GitHub’s Macs with Xcode 27.3 and its newest iPhone 17 simulator. The badge at the top shows how the last run on `main` ended. The very first run stopped before any test: that Mac also has an iOS for the iPhone Duo only, and `scripts/simulator-id` couldn’t read its name.
+- GitHub Actions runs `make test` and `make drill` after every push, on one of GitHub’s Macs with Xcode 27.3 and its newest iPhone 17 simulator. The badge at the top shows how the last run on `main` ended. The very first run stopped before any test: that Mac also has an iOS for the iPhone Duo only, and `scripts/simulator-id` couldn’t read its name.
 
 ## Security
 
