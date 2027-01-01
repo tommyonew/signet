@@ -364,6 +364,35 @@ if "$cut/scripts/audit" text >"$place/said" 2>&1; then echo "error: scripts/audi
 grep -q 'text holds no program' "$place/said" || { echo "error: a text: scripts/audit said: $(cat "$place/said")" >&2; exit 1; }
 passed=$((passed + 2))
 
+# scripts/simulator-id, with the simulators of a made-up Mac. Some versions of iOS are there for one model only, and then their
+# identifier holds more than the version.
+mac="$place/mac"
+mkdir "$mac"
+cat >"$mac/xcrun" <<'END'
+#!/bin/bash
+cat <<'JSON'
+{"runtimes": [
+  {"identifier": "com.apple.CoreSimulator.SimRuntime.iOS-27-10", "version": "27.10"},
+  {"identifier": "com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4", "version": "27.2"},
+  {"identifier": "com.apple.CoreSimulator.SimRuntime.iOS-27-2", "version": "27.2"},
+  {"identifier": "com.apple.CoreSimulator.SimRuntime.watchOS-27-2", "version": "27.2"}],
+ "devices": {
+  "com.apple.CoreSimulator.SimRuntime.iOS-27-10": [{"name": "iPhone 17", "udid": "newest", "isAvailable": true}],
+  "com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4": [{"name": "iPhone Duo", "udid": "duo", "isAvailable": true}],
+  "com.apple.CoreSimulator.SimRuntime.iOS-27-2": [{"name": "iPhone 17", "udid": "older", "isAvailable": true}],
+  "com.apple.CoreSimulator.SimRuntime.iOS-28-0": [{"name": "iPhone 17", "udid": "not-installed", "isAvailable": false}],
+  "com.apple.CoreSimulator.SimRuntime.watchOS-27-2": [{"name": "Watch", "udid": "watch", "isAvailable": true}]}}
+JSON
+END
+chmod +x "$mac/xcrun"
+for pair in "iPhone 17=newest" "iPhone Duo=duo" "Watch=" "iPhone 3="; do
+    found="$(PATH="$PWD/$mac:$PATH" scripts/simulator-id "${pair%%=*}" 2>"$place/said")" || true
+    [ "$found" = "${pair#*=}" ] || { echo "error: scripts/simulator-id took '$found' for ${pair%%=*}: $(cat "$place/said")" >&2; exit 1; }
+    [ -n "$found" ] || grep -q "No simulator is called \"${pair%%=*}\"" "$place/said" ||
+        { echo "error: no ${pair%%=*}: scripts/simulator-id said: $(cat "$place/said")" >&2; exit 1; }
+    passed=$((passed + 1))
+done
+
 # scripts/drill-iphone itself, with stand-ins for the build, the iPhone and the debugger. The app asks for a debugger and goes
 # on only when it has come. The debugger stays, as the real one does, until the script stops it.
 phone="$place/phone"
