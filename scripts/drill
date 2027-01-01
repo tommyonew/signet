@@ -64,6 +64,6 @@ if [ "$ran" -ne 0 ] || [ "$searched" -ne 0 ] || [ "$judged" -ne 0 ]; then
     [ "$searched" -eq 0 ] || fail "make audit stopped with $searched${missing:+, and these were not refused, or without a good control: $missing}" build/audit.log
     fail "not refused, or without a good control: ${missing:-nothing, but the app ended badly} (simctl ended with $ran)" build/drill.log
 fi
-echo "$result in the release build: D8 in the one for an iPhone, the others on the $simulator simulator, iOS $(scripts/limit 60 xcrun simctl list --json |
-    jq -r --arg id "$id" '(.devices | to_entries[] | select(any(.value[]; .udid == $id)) | .key) as $system | .runtimes[] | select(.identifier == $system) | .version')"
+echo "$result in the release build: D8 in the one for an iPhone, the others on the $simulator simulator, iOS $(scripts/limit 60 xcrun simctl list devices --json |
+    jq -r --arg id "$id" '.devices | to_entries[] | select(any(.value[]; .udid == $id)) | .key | split("iOS-")[1] | gsub("-"; ".")')"
 finished=1
