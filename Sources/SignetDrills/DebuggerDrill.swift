@@ -70,7 +70,8 @@ extension Drill {
             // Otherwise the line would wait in the app until there are more.
             fflush(nil)
         }
-        for _ in 1...600 {
+        // Three minutes, because the first start of `lldb` on a slow Mac takes long.
+        for _ in 1...1800 {
             if client.device.hasDebugger { return true }
             try? await Task.sleep(for: .milliseconds(100))
         }
