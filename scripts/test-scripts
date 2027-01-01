@@ -395,6 +395,37 @@ for pair in "iPhone 17=newest" "iPhone Duo=duo" "iPhone Old=" "Watch=" "iPhone 3
     passed=$((passed + 1))
 done
 
+# scripts/simulator-ready, with a simulator that is too busy to take the test authority at first, as on GitHub's Mac.
+busy="$place/busy"
+mkdir "$busy"
+cat >"$busy/xcrun" <<'END'
+#!/bin/bash
+here="$(dirname "$0")"
+echo "$*" >>"$here/told"
+case "$*" in
+"simctl bootstatus made-up -b") exit "$(cat "$here/start")" ;;
+"simctl keychain made-up add-root-cert certs/ca.pem") [ "$(grep -c keychain "$here/told")" -gt "$(cat "$here/hangs")" ] || exec sleep 30 ;;
+*) exit 9 ;;
+esac
+END
+chmod +x "$busy/xcrun"
+# usage: ready <what is checked> <how the start ends> <how many tries hang> <how the script must end> <how many tries it must take>
+ready() {
+    local ended=0 tries
+    rm -f "$busy/told"
+    echo "$2" >"$busy/start"
+    echo "$3" >"$busy/hangs"
+    PATH="$PWD/$busy:$PATH" TRUST_LIMIT=1 scripts/simulator-ready made-up >"$place/said" 2>&1 || ended=$?
+    tries="$(grep -c keychain "$busy/told")" || true
+    [ "$ended" -eq "$4" ] && [ "$tries" -eq "$5" ] ||
+        { echo "error: $1: scripts/simulator-ready ended with $ended after $tries tries: $(cat "$place/said")" >&2; exit 1; }
+    passed=$((passed + 1))
+}
+ready "a simulator that is ready at once" 0 0 0 1
+ready "a simulator that is busy at first" 0 2 0 3
+ready "a simulator that stays busy" 0 9 124 3
+ready "a simulator that doesn't start" 5 0 5 0
+
 # scripts/drill-iphone itself, with stand-ins for the build, the iPhone and the debugger. The app asks for a debugger and goes
 # on only when it has come. The debugger stays, as the real one does, until the script stops it.
 phone="$place/phone"
