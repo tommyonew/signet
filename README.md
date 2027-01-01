@@ -197,6 +197,10 @@ It is a small Swift program for tests and the demo. It must never face the inter
 - Nothing else was tested on a real iPhone. The sign-in and the refresh were not.
 - GitHub Actions runs `make test` and `make drill` after every push, on one of GitHub’s Macs with Xcode 27.3 and its newest iPhone 17 simulator. The badge at the top shows how the last run ended. The very first run stopped before any test: that Mac also has an iOS for the iPhone Duo only, and `scripts/simulator-id` couldn’t read its name.
 
+## Security
+
+If you find a hole, please report it in private. [SECURITY.md](SECURITY.md) says how.
+
 ## Licence
 
 MIT. The text is in [LICENSE](LICENSE).
