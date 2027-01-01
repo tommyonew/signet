@@ -12,7 +12,7 @@ Please send no real passwords, tokens or personal data. The test server’s made
 
 ## What counts
 
-- **The library,** `Sources/SignetKit` and `Sources/SignetData`: for example a forged or old answer that it takes, a token that goes to the wrong server or shows up in a log, or a stored sign-in that opens for a face that was added later.
+- **The library,** in `Sources/SignetKit`, `Sources/SignetDomain` and `Sources/SignetData`: for example a forged or old answer that it takes, a token that goes to the wrong server or shows up in a log, or a stored sign-in that opens for a face that was added later.
 - **The drills and scripts,** if one says “refused” although the attack gets through.
 - **The test server,** if its mistake makes a drill prove less than it says. It is made for tests only and must never face the internet.
 
