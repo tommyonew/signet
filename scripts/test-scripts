@@ -289,9 +289,10 @@ stage="$place/stage"
 mkdir -p "$stage/scripts" "$stage/bin"
 cp scripts/drill scripts/drill-result "$stage/scripts/"
 stand_in() { printf '#!/bin/bash\n%s\n' "$2" >"$stage/$1"; chmod +x "$stage/$1"; }
-for name in scripts/setup scripts/scramble scripts/attach-when-asked bin/xcodebuild bin/swift; do stand_in "$name" 'exit 0'; done
+for name in scripts/setup scripts/scramble scripts/attach-when-asked bin/swift; do stand_in "$name" 'exit 0'; done
+stand_in bin/xcodebuild 'exit "$(cat build-ends-with)"'
 stand_in scripts/simulator-id 'echo made-up'
-stand_in scripts/simulator-ready 'echo try >>tries; [ "$(grep -c try tries)" -gt "$(cat starts-that-fail)" ] || exit 124'
+stand_in scripts/simulator-ready 'echo try >>tries; [ "$(grep -c try tries)" -gt "$(cat starts-that-fail)" ] || exit "$(cat start-ends-with)"; [ "$1" = made-up ]'
 stand_in scripts/limit 'shift; exec "$@"'
 stand_in scripts/with-server 'shift; exec "$@"'
 stand_in scripts/audit 'cat ../mac.log; exit "$(cat audit-ends-with)"'
@@ -300,14 +301,18 @@ stand_in bin/xcrun 'case "$*" in
 *" list devices "*) echo "{\"devices\":{\"com.apple.CoreSimulator.SimRuntime.iOS-1-2\":[{\"udid\":\"made-up\"}]}}" ;;
 esac'
 # usage: play <what is checked> <0 or 1, how the drill must end> <what it must say> [how the app ends] [how the audit ends] [how many starts fail]
+#             [how they end] [how the build ends] [how many starts there must be]
 play() {
     local said ended=0
     echo "${4:-0}" >"$stage/app-ends-with"
     echo "${5:-0}" >"$stage/audit-ends-with"
     echo "${6:-0}" >"$stage/starts-that-fail"
+    echo "${7:-124}" >"$stage/start-ends-with"
+    echo "${8:-0}" >"$stage/build-ends-with"
     rm -f "$stage/tries"
     said="$(PATH="$PWD/$stage/bin:$PATH" "$stage/scripts/drill" 2>&1)" || ended=$?
     [ "$ended" -eq "$2" ] && [[ "$said" == *"$3"* ]] || { echo "error: $1: scripts/drill ended with $ended and said: $said" >&2; exit 1; }
+    [ "$(grep -c try "$stage/tries")" -eq "${9:-1}" ] || { echo "error: $1: scripts/drill started the simulator $(grep -c try "$stage/tries") times" >&2; exit 1; }
     passed=$((passed + 1))
 }
 without() { logs; sed -i '' "/^RESULT $1:/d" "$place/app.log" "$place/mac.log"; }
@@ -315,8 +320,11 @@ without() { logs; sed -i '' "/^RESULT $1:/d" "$place/app.log" "$place/mac.log"; 
 logs
 play "a drill run without a fault" 0 "all 12 attacks were refused in the release build: D8 in the one for an iPhone, the others on the iPhone 17 simulator, iOS 1.2"
 play "an app that ends badly" 1 "make drill failed" 1
-play "a simulator that is ready only after the builds" 0 "all 12 attacks were refused" 0 0 1
-play "a simulator that never gets ready" 1 "the simulator did not start (124)" 0 0 2
+play "a simulator that is ready only after the builds" 0 "all 12 attacks were refused" 0 0 1 124 0 2
+play "a simulator that never gets ready" 1 "the simulator did not start (124)" 0 0 2 124 0 2
+play "a simulator that refuses" 1 "the simulator did not start (7)" 0 0 2 7
+play "a build that fails" 1 "a build stopped with 65" 0 0 0 0 65
+play "a build that fails, and a simulator that hangs" 1 "a build stopped with 65" 0 0 2 124 65
 play "an audit that ends badly" 1 "make audit stopped with 1" 0 1
 without "D3 an old code"
 play "an attack that is missing" 1 "without a good control: D3 an old code"
