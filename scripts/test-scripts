@@ -289,8 +289,9 @@ stage="$place/stage"
 mkdir -p "$stage/scripts" "$stage/bin"
 cp scripts/drill scripts/drill-result "$stage/scripts/"
 stand_in() { printf '#!/bin/bash\n%s\n' "$2" >"$stage/$1"; chmod +x "$stage/$1"; }
-for name in scripts/setup scripts/simulator-ready scripts/scramble scripts/attach-when-asked bin/xcodebuild bin/swift; do stand_in "$name" 'exit 0'; done
+for name in scripts/setup scripts/scramble scripts/attach-when-asked bin/xcodebuild bin/swift; do stand_in "$name" 'exit 0'; done
 stand_in scripts/simulator-id 'echo made-up'
+stand_in scripts/simulator-ready 'echo try >>tries; [ "$(grep -c try tries)" -gt "$(cat starts-that-fail)" ] || exit 124'
 stand_in scripts/limit 'shift; exec "$@"'
 stand_in scripts/with-server 'shift; exec "$@"'
 stand_in scripts/audit 'cat ../mac.log; exit "$(cat audit-ends-with)"'
@@ -298,11 +299,13 @@ stand_in bin/xcrun 'case "$*" in
 *" launch "*) cat ../app.log; exit "$(cat app-ends-with)" ;;
 *" list devices "*) echo "{\"devices\":{\"com.apple.CoreSimulator.SimRuntime.iOS-1-2\":[{\"udid\":\"made-up\"}]}}" ;;
 esac'
-# usage: play <what is checked> <0 or 1, how the drill must end> <what it must say> [how the app ends] [how the audit ends]
+# usage: play <what is checked> <0 or 1, how the drill must end> <what it must say> [how the app ends] [how the audit ends] [how many starts fail]
 play() {
     local said ended=0
     echo "${4:-0}" >"$stage/app-ends-with"
     echo "${5:-0}" >"$stage/audit-ends-with"
+    echo "${6:-0}" >"$stage/starts-that-fail"
+    rm -f "$stage/tries"
     said="$(PATH="$PWD/$stage/bin:$PATH" "$stage/scripts/drill" 2>&1)" || ended=$?
     [ "$ended" -eq "$2" ] && [[ "$said" == *"$3"* ]] || { echo "error: $1: scripts/drill ended with $ended and said: $said" >&2; exit 1; }
     passed=$((passed + 1))
@@ -312,6 +315,8 @@ without() { logs; sed -i '' "/^RESULT $1:/d" "$place/app.log" "$place/mac.log"; 
 logs
 play "a drill run without a fault" 0 "all 12 attacks were refused in the release build: D8 in the one for an iPhone, the others on the iPhone 17 simulator, iOS 1.2"
 play "an app that ends badly" 1 "make drill failed" 1
+play "a simulator that is ready only after the builds" 0 "all 12 attacks were refused" 0 0 1
+play "a simulator that never gets ready" 1 "the simulator did not start (124)" 0 0 2
 play "an audit that ends badly" 1 "make audit stopped with 1" 0 1
 without "D3 an old code"
 play "an attack that is missing" 1 "without a good control: D3 an old code"
@@ -404,27 +409,33 @@ here="$(dirname "$0")"
 echo "$*" >>"$here/told"
 case "$*" in
 "simctl bootstatus made-up -b") exit "$(cat "$here/start")" ;;
-"simctl keychain made-up add-root-cert certs/ca.pem") [ "$(grep -c keychain "$here/told")" -gt "$(cat "$here/hangs")" ] || exec sleep 30 ;;
+"simctl keychain made-up add-root-cert certs/ca.pem")
+    [ "$(grep -c keychain "$here/told")" -gt "$(cat "$here/hangs")" ] || exec sleep 30
+    exit "$(cat "$here/answer")" ;;
 *) exit 9 ;;
 esac
 END
 chmod +x "$busy/xcrun"
 # usage: ready <what is checked> <how the start ends> <how many tries hang> <how the script must end> <how many tries it must take>
+#              [<seconds for each try>] [<what simctl answers>]
 ready() {
     local ended=0 tries
     rm -f "$busy/told"
     echo "$2" >"$busy/start"
     echo "$3" >"$busy/hangs"
-    PATH="$PWD/$busy:$PATH" TRUST_LIMIT=1 scripts/simulator-ready made-up >"$place/said" 2>&1 || ended=$?
+    echo "${7:-0}" >"$busy/answer"
+    PATH="$PWD/$busy:$PATH" TRUST_LIMIT="${6:-1}" scripts/simulator-ready made-up >"$place/said" 2>&1 || ended=$?
     tries="$(grep -c keychain "$busy/told")" || true
     [ "$ended" -eq "$4" ] && [ "$tries" -eq "$5" ] ||
         { echo "error: $1: scripts/simulator-ready ended with $ended after $tries tries: $(cat "$place/said")" >&2; exit 1; }
     passed=$((passed + 1))
 }
-ready "a simulator that is ready at once" 0 0 0 1
-ready "a simulator that is busy at first" 0 2 0 3
+ready "a simulator that is ready at once" 0 0 0 1 10
+ready "a simulator that is busy at first" 0 2 0 3 3
 ready "a simulator that stays busy" 0 9 124 3
 ready "a simulator that doesn't start" 5 0 5 0
+ready "a simulator that refuses" 0 0 7 1 10 7
+ready "a run that somebody stops" 0 0 130 1 10 130
 
 # scripts/drill-iphone itself, with stand-ins for the build, the iPhone and the debugger. The app asks for a debugger and goes
 # on only when it has come. The debugger stays, as the real one does, until the script stops it.
