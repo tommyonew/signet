@@ -96,10 +96,10 @@ Ayu uses the demo app, and Bima is another user of the same server. An attacker 
 - **D1, the false server.** Somebody on the network leads the app to a server of their own. Its certificate is good enough for the phone, so the phone’s own check lets it pass. There the attacker waits for Ayu’s refresh token, the secret that gets new tokens, because whoever has it has the session. But the library also knows the keys of the right server, its “pins”. It doesn’t find one of them in the certificate, and ends the connection before it sends the token.
 - **D2, the forged name tag.** After a sign-in, the server sends an ID token: a signed note that says who the user is. The attacker swaps it for one that names Bima. One forgery has no signature, one is signed with the attacker’s own key, and one is real but was made for another app. If the app took any of them, anybody could sign in as anybody. The library checks who signed the note and for which app, and stores nothing.
 - **D3, the old answer.** The attacker signs in as Bima, keeps the server’s answer, and later sends it into Ayu’s sign-in. Ayu would then work in the attacker’s account without knowing it. So the library puts new random values into every sign-in, `state` and `nonce`, and takes only an answer that brings them back.
-- **D4, the copied token.** Somebody has copied Ayu’s refresh token and uses it after the app has. Each of these tokens works only once, so a second use shows that two people hold it. The server can’t tell which of them is the thief, and ends the session for both. Ayu signs in again, and the thief has nothing.
+- **D4, the copied token.** Somebody has copied Ayu’s refresh token and uses it after the app has. Each of these tokens works only once, so a second use is a sign that two people hold it. The server can’t tell which of them is the thief, and ends the session for both. Ayu signs in again, and the thief has nothing.
 - **D5, the added face.** Somebody who knows the phone’s passcode adds their own face and opens the app. The library stored the sign-in under a lock that takes only the faces that were enrolled then. When a face is added, the phone gives the stored sign-in to nobody any more, and Ayu signs in again.
 - **D6, the changed phone.** On a jailbroken phone, other programs can reach what iOS normally keeps apart. The library looks for signs of that and reports them, and the server decides. Here it refuses the sensitive action, which stands for a transfer of money. Leaving the report out doesn’t help, because the server takes that for the worst report. But nobody can stop an app that was changed to send a clean report, so these checks make an attack harder and not impossible.
-- **D7, the debugger.** Whoever attaches a debugger to the running app can read its memory, with the tokens in it. The library sees the debugger and reports it with the next request. The server then ends the session, so the refresh token that was read is worthless.
+- **D7, the debugger.** Whoever attaches a debugger to the running app can read its memory, with the tokens in it. The library sees the debugger and reports it with the next request that the app sends. The server then ends the session, so the refresh token that was read is worthless.
 - **D8, the search.** Whoever wants to switch off the checks of D6 and D7 first has to find them in the app. Their names are scrambled before the app is built, so a search for them finds nothing. That too only costs an attacker time.
 
 **How to read a result:** this is what `make drill` prints for D4.
@@ -110,7 +110,7 @@ D4  Uses a stolen refresh token after the app has used it
         control, on a server that accepts spent tokens: the attack succeeds
 ```
 
-The second line is the attack with every defence on. The third is the same attack with one defence off. Only both together are a pass: if the control were refused too, something else would have stopped the attack, and the drill would say nothing about the defence.
+The second line is the attack with every defence on. The third is the same attack with the defence off. Only both together are a pass: if the control were refused too, something else would have stopped the attack, and the drill would say nothing about the defence.
 
 ### How they run
 
@@ -195,7 +195,7 @@ It is a small Swift program for tests and the demo. It must never face the inter
 - **The readings for files, the sandbox and libraries have never seen a jailbroken phone.** On that iPhone they raised no false alarm, and that is all that is shown. A test on the Mac checks which names of libraries count as a known tool’s.
 - D5 also passed on a real iPhone, the same iPhone 11, in the scrambled release build. Two test items were stored with one enrolled face, and both opened with it. After a second face was added, the library’s item was gone, and the control still opened with a face. A new item was then stored and opened. This shows the lock in the phone’s own Keychain with a made-up text, not a sign-in with the server. On an earlier try, the control had stayed closed for a reason that isn’t known, so that try proved nothing. The drill asked for a face only once then, and it asks up to three times now.
 - Nothing else was tested on a real iPhone. The sign-in and the refresh were not.
-- GitHub Actions runs `make test` and `make drill` after every push, on one of GitHub’s Macs with Xcode 27.3 and its newest iPhone 17 simulator. The badge at the top shows how the last run ended. The very first run stopped before any test: that Mac also has an iOS for the iPhone Duo only, and `scripts/simulator-id` couldn’t read its name.
+- GitHub Actions runs `make test` after every push, and then `make drill` if that passed, on one of GitHub’s Macs with Xcode 27.3 and its newest iPhone 17 simulator. The badge at the top shows how the last run on `main` ended. The very first run stopped before any test: that Mac also has an iOS for the iPhone Duo only, and `scripts/simulator-id` couldn’t read its name.
 
 ## Security
 
