@@ -369,7 +369,10 @@ passed=$((passed + 2))
 phone="$place/phone"
 mkdir -p "$phone/scripts" "$phone/bin"
 cp scripts/drill-iphone scripts/attach-when-asked scripts/limit "$phone/scripts/"
-for name in scripts/setup scripts/scramble bin/xcodebuild; do printf '#!/bin/bash\nexit 0\n' >"$phone/$name"; done
+# Each stand-in writes down that it was called, and the one named in the file "fails" fails.
+for name in scripts/setup scripts/scramble bin/xcodebuild; do
+    printf '#!/bin/bash\necho "%s $*" >>told\n[ "$(cat fails)" != %s ]\n' "${name#*/}" "${name#*/}" >"$phone/$name"
+done
 cat >"$phone/bin/codesign" <<'END'
 #!/bin/bash
 echo '<plist version="1.0"><dict><key>get-task-allow</key><true/></dict></plist>'
@@ -379,21 +382,25 @@ cat >"$phone/bin/xcrun" <<'END'
 echo "$*" >>told
 case "$*" in
 "devicectl list devices "*)
-    echo '{"result":{"devices":[{"identifier":"made-up-uuid","hardwareProperties":{"reality":"physical","deviceType":"iPhone","udid":"made-up-id","marketingName":"iPhone Made-up"},"deviceProperties":{"bootState":"booted","osVersionNumber":"1.2"}}]}}' >"${!#}" ;;
+    one='{"identifier":"made-up-uuid","hardwareProperties":{"reality":"physical","deviceType":"iPhone","udid":"made-up-id","marketingName":"iPhone Made-up"},"deviceProperties":{"bootState":"booted","osVersionNumber":"1.2"}}'
+    [ "$(cat fails)" != "one iPhone" ] || one="$one,$one"
+    echo "{\"result\":{\"devices\":[$one]}}" >"${!#}" ;;
+*" install "*) [ "$(cat fails)" != install ] ;;
 *" launch "*"--watch-for-debugger")
     printf 'DEBUGGER WANTED 51.\r\n'
-    for _ in $(seq 30); do [ ! -s debugger ] || break; sleep 0.1; done
+    for _ in $(seq 100); do [ ! -s debugger ] || break; sleep 0.1; done
     if [ -s debugger ]; then cat app-says; fi ;;
 *" launch "*) cat app-says ;;
 lldb*) echo $$ >debugger; exec sleep 30 ;;
 esac
 END
 chmod +x "$phone"/scripts/* "$phone"/bin/*
-# usage: attack <what is checked> <mode> <what the app says> <0 or 1, how the script must end> <what it must say>
+# usage: attack <what is checked> <mode> <what the app says> <0 or 1, how the script must end> <what it must say> [<what fails>]
 attack() {
     local said ended=0
     rm -f "$phone/told" "$phone/debugger"
     printf '%b' "$3" >"$phone/app-says"
+    echo "${6:-nothing}" >"$phone/fails"
     said="$(cd "$phone" && TEAM=made-up PATH="$PWD/bin:$PATH" scripts/drill-iphone "$2" 2>&1)" || ended=$?
     [ "$ended" -eq "$4" ] && [[ "$said" == *"$5"* ]] || { echo "error: $1: scripts/drill-iphone ended with $ended and said: $said" >&2; exit 1; }
     passed=$((passed + 1))
@@ -405,10 +412,32 @@ for _ in $(seq 50); do kill -0 "$(cat "$phone/debugger")" 2>/dev/null || break; 
 if kill -0 "$(cat "$phone/debugger")" 2>/dev/null; then echo "error: D7 on an iPhone: the debugger is still there" >&2; exit 1; fi
 if [ -n "$(find "$phone/build" -type p)" ]; then echo "error: D7 on an iPhone: the debugger's input is still in build" >&2; exit 1; fi
 passed=$((passed + 3))
+# usage: steps <what is checked> <the steps in their order>
+steps() {
+    local took
+    took="$(sed -nE 's/^(scramble) build\/scrambled$/\1/p
+        s/^(xcodebuild) build -project build\/scrambled\/App\/Signet.xcodeproj -scheme SignetDrill -configuration Release .*/\1/p
+        s/^devicectl device (install) app --device made-up-id build\/scrambled\/.*\/Release-iphoneos\/SignetDrill.app$/\1/p
+        s/^devicectl device process (launch) .* --device made-up-id .*/\1/p' "$phone/told" | tr '\n' ' ')"
+    [ "$took" = "$2" ] || { echo "error: $1: scripts/drill-iphone took the steps '$took': $(cat "$phone/told")" >&2; exit 1; }
+    passed=$((passed + 1))
+}
+# An older app that is still on the iPhone must not pass for the one of today.
+steps "D7 on an iPhone" "scramble xcodebuild install launch "
+attack "an iPhone, when the scrambling fails" debugger 'RESULT passed\r\n' 1 "the sources could not be scrambled" scramble
+steps "an iPhone, when the scrambling fails" "scramble "
+attack "an iPhone, when the build fails" debugger 'RESULT passed\r\n' 1 "the build stopped" xcodebuild
+steps "an iPhone, when the build fails" "scramble xcodebuild "
+attack "an iPhone, when the install fails" debugger 'RESULT passed\r\n' 1 "the drill build could not be installed" install
+steps "an iPhone, when the install fails" "scramble xcodebuild install "
+attack "two iPhones" debugger 'RESULT passed\r\n' 1 "Connect exactly one iPhone" "one iPhone"
+steps "two iPhones" ""
 attack "D7 on an iPhone, when the library doesn't see the debugger" debugger 'RESULT failed\r\n' 1 "this part did not pass"
 attack "D7 on an iPhone, when the app breaks off" debugger '' 1 "this part did not pass"
 attack "the first half of D5" save 'RESULT passed\r\n' 0 "Now add a face"
+steps "the first half of D5" "scramble xcodebuild install launch "
 attack "the first half of D5, when it fails" save 'RESULT failed\r\n' 1 "this part did not pass"
 attack "the second half of D5" open 'RESULT passed\r\n' 0 "D5 passed on a real iPhone: iPhone Made-up, iOS 1.2"
+steps "the second half of D5" "launch "
 attack "the second half of D5, when it fails" open 'RESULT failed\r\n' 1 "this part did not pass"
 echo "$passed script checks passed on this Mac"
