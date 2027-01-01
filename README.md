@@ -2,7 +2,7 @@
 
 Signet is a small iOS sign-in library with a demo app. It proves its security by attacking itself: `make drill` runs eight drills with twelve attacks and shows that each attack is refused.
 
-**Where it stands:** the demo app signs a user in on the page of a test server and keeps the sign-in behind Face ID or Touch ID. A stored sign-in opens with new tokens from the server. The library talks only to a server whose key it knows. It tells the server what it saw on the phone, and the server decides what the phone may do. All twelve attacks are refused: those of D1 to D7 on the simulator, and the one of D8 in the build for an iPhone. D7 also passed on a real iPhone. D5 still needs a run on one and isn’t proven there.
+**Where it stands:** the demo app signs a user in on the page of a test server and keeps the sign-in behind Face ID or Touch ID. A stored sign-in opens with new tokens from the server. The library talks only to a server whose key it knows. It tells the server what it saw on the phone, and the server decides what the phone may do. All twelve attacks are refused: those of D1 to D7 on the simulator, and the one of D8 in the build for an iPhone. D5 and D7 also passed on a real iPhone.
 
 ## Try it
 
@@ -166,7 +166,7 @@ It is a small Swift program for tests and the demo. It must never face the inter
 - D1, D4, D6 and D7 were tested against the test server on the same Mac, with the app on the simulator. The signs in D6 are made up. The debugger in D7 is real.
 - D7 also passed on a real iPhone, an iPhone 11 with iOS 27.3.1, in the scrambled release build. All four readings ran there. Without a debugger they reported no sign, and with `lldb` attached only the debugger. This shows the report, not the server’s answer to it.
 - **The readings for files, the sandbox and libraries have never seen a jailbroken phone.** On that iPhone they raised no false alarm, and that is all that is shown. A test on the Mac checks which names of libraries count as a known tool’s.
-- **D5 is not proven on a real iPhone.** It was tried once, on an iPhone 11 with iOS 27.3.1. Both test items were stored, and both opened with the enrolled face. After a second face was added, the library’s item was gone, as it should be. But the control stayed closed too, for a reason that isn’t known, so the attack proved nothing. The drill was repaired since, and the attack hasn’t been repeated.
+- D5 also passed on a real iPhone, the same iPhone 11, in the scrambled release build. Two test items were stored with one enrolled face, and both opened with it. After a second face was added, the library’s item was gone, and the control still opened with a face. A new item was then stored and opened. This shows the lock in the phone’s own Keychain with a made-up text, not a sign-in with the server. On an earlier try, the control had stayed closed for a reason that isn’t known, so that try proved nothing. The drill asked for a face only once then, and it asks up to three times now.
 - Nothing else was tested on a real iPhone. The sign-in and the refresh were not.
 - The GitHub Actions file, `.github/workflows/checks.yml`, has never run. It is unproven until the first push.
 
