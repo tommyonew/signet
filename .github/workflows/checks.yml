@@ -10,9 +10,14 @@ permissions:
 jobs:
   test:
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      # In seconds. This Mac is slower than the one that the scripts' own limits were made for.
+      BOOT_LIMIT: 900
+      BUILD_LIMIT: 1500
+      TEST_LIMIT: 1500
+      DRILL_LIMIT: 600
     steps:
       - uses: actions/checkout@v7
         with:
@@ -21,5 +26,5 @@ jobs:
       - run: make test
       - run: make drill
       - name: Show the logs
-        if: failure()
+        if: failure() || cancelled()
         run: tail -n 200 build/*.log

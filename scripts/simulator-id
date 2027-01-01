@@ -7,12 +7,14 @@ set -euo pipefail
 name="${1:?usage: scripts/simulator-id <name>}"
 here="$(cd "$(dirname "$0")" && pwd)"
 
-id="$("$here/limit" 60 xcrun simctl list devices available --json |
+# The version comes from the list of the installed systems. The identifier can hold a model too.
+id="$("$here/limit" 60 xcrun simctl list --json |
     jq -r --arg name "$name" '
-        [.devices | to_entries[]
+        (.runtimes | map({key: .identifier, value: .version}) | from_entries) as $versions
+        | [.devices | to_entries[]
             | select(.key | contains("SimRuntime.iOS-"))
-            | (.key | split("iOS-")[1] | split("-") | map(tonumber)) as $version
-            | .value[] | select(.name == $name)
+            | (($versions[.key] // "0") | split(".") | map(tonumber)) as $version
+            | .value[] | select(.name == $name and .isAvailable)
             | {version: $version, id: .udid}]
         | sort_by(.version) | last | .id // empty')"
 

@@ -1,5 +1,7 @@
 # Signet
 
+[![Checks](https://github.com/tommyonew/signet/actions/workflows/checks.yml/badge.svg)](https://github.com/tommyonew/signet/actions/workflows/checks.yml)
+
 Signet is a small iOS sign-in library with a demo app. It proves its security by attacking itself: `make drill` runs eight drills with twelve attacks and shows that each attack is refused.
 
 **Where it stands:** the demo app signs a user in on the page of a test server and keeps the sign-in behind Face ID or Touch ID. A stored sign-in opens with new tokens from the server. The library talks only to a server whose key it knows. It tells the server what it saw on the phone, and the server decides what the phone may do. All twelve attacks are refused: those of D1 to D7 on the simulator, and the one of D8 in the build for an iPhone. D5 and D7 also passed on a real iPhone.
@@ -87,6 +89,31 @@ Each attack is made twice in the same way: on the library as it ships, which mus
 | D7 | Attaches a debugger to the running app | The server, which ends the session and wants a new sign-in. The refresh token that a debugger could read is worthless then. Without the debugger, the same session could do the sensitive action | A second server that ignores the reports |
 | D8 | Searches the finished app for the names of the device checks | A step before the compiler, which scrambles them, so none of them is found | The same app without that step and with its symbols |
 
+### The drills in plain words
+
+Ayu uses the demo app, and Bima is another user of the same server. An attacker wants to get into Ayu’s session, or to put Ayu into the wrong one.
+
+- **D1, the false server.** Somebody on the network leads the app to a server of their own. Its certificate is good enough for the phone, so the phone’s own check lets it pass. There the attacker waits for Ayu’s refresh token, the secret that gets new tokens, because whoever has it has the session. But the library also knows the keys of the right server, its “pins”. It doesn’t find one of them in the certificate, and ends the connection before it sends the token.
+- **D2, the forged name tag.** After a sign-in, the server sends an ID token: a signed note that says who the user is. The attacker swaps it for one that names Bima. One forgery has no signature, one is signed with the attacker’s own key, and one is real but was made for another app. If the app took any of them, anybody could sign in as anybody. The library checks who signed the note and for which app, and stores nothing.
+- **D3, the old answer.** The attacker signs in as Bima, keeps the server’s answer, and later sends it into Ayu’s sign-in. Ayu would then work in the attacker’s account without knowing it. So the library puts new random values into every sign-in, `state` and `nonce`, and takes only an answer that brings them back.
+- **D4, the copied token.** Somebody has copied Ayu’s refresh token and uses it after the app has. Each of these tokens works only once, so a second use is a sign that two people hold it. The server can’t tell which of them is the thief, and ends the session for both. Ayu signs in again, and the thief has nothing.
+- **D5, the added face.** Somebody who knows the phone’s passcode adds their own face and opens the app. The library stored the sign-in under a lock that takes only the faces that were enrolled then. When a face is added, the phone gives the stored sign-in to nobody any more, and Ayu signs in again.
+- **D6, the changed phone.** On a jailbroken phone, other programs can reach what iOS normally keeps apart. The library looks for signs of that and reports them, and the server decides. Here it refuses the sensitive action, which stands for a transfer of money. Leaving the report out doesn’t help, because the server takes that for the worst report. But nobody can stop an app that was changed to send a clean report, so these checks make an attack harder and not impossible.
+- **D7, the debugger.** Whoever attaches a debugger to the running app can read its memory, with the tokens in it. The library sees the debugger and reports it with the next request that the app sends. The server then ends the session, so the refresh token that was read is worthless.
+- **D8, the search.** Whoever wants to switch off the checks of D6 and D7 first has to find them in the app. Their names are scrambled before the app is built, so a search for them finds nothing. That too only costs an attacker time.
+
+**How to read a result:** this is what `make drill` prints for D4.
+
+```text
+D4  Uses a stolen refresh token after the app has used it
+    a spent refresh token: refused, the server ended the whole session
+        control, on a server that accepts spent tokens: the attack succeeds
+```
+
+The second line is the attack with every defence on. The third is the same attack with the defence off. Only both together are a pass: if the control were refused too, something else would have stopped the attack, and the drill would say nothing about the defence.
+
+### How they run
+
 D1 to D7 run in a separate drill build of the demo app, made with the release settings. They fill in the server’s page themselves, so no browser opens. D8 searches the normal app. The app’s own tests sign in through the real one. The weakened versions of the library live in `Sources/SignetDrills`, and the normal app doesn’t contain them; `make audit` checks that. For D4, D6 and D7, `make drill` starts a second test server on port 8444 with those defences off. For D1, the first server also answers on port 8445, with a certificate that the app has no pin for. One of the app’s own tests signs in there too, and checks that the app tells the user to change the password.
 
 **D6 uses made-up signs.** An app on the simulator is a process of the Mac and sees the Mac’s files, so real readings would always look like a jailbreak. There, the library’s readings for files, the sandbox and libraries are always clean, and D6 replaces them with bad ones. The debugger in D7 is real: `make drill` attaches `lldb` to the app. That needs the Mac’s developer mode; `DevToolsSecurity -status` shows it.
@@ -168,7 +195,11 @@ It is a small Swift program for tests and the demo. It must never face the inter
 - **The readings for files, the sandbox and libraries have never seen a jailbroken phone.** On that iPhone they raised no false alarm, and that is all that is shown. A test on the Mac checks which names of libraries count as a known tool’s.
 - D5 also passed on a real iPhone, the same iPhone 11, in the scrambled release build. Two test items were stored with one enrolled face, and both opened with it. After a second face was added, the library’s item was gone, and the control still opened with a face. A new item was then stored and opened. This shows the lock in the phone’s own Keychain with a made-up text, not a sign-in with the server. On an earlier try, the control had stayed closed for a reason that isn’t known, so that try proved nothing. The drill asked for a face only once then, and it asks up to three times now.
 - Nothing else was tested on a real iPhone. The sign-in and the refresh were not.
-- The GitHub Actions file, `.github/workflows/checks.yml`, has never run. It is unproven until the first push.
+- GitHub Actions runs `make test` after every push, and then `make drill` if that passed, on one of GitHub’s Macs with Xcode 27.3 and its newest iPhone 17 simulator. The badge at the top shows how the last run on `main` ended. The very first run stopped before any test: that Mac also has an iOS for the iPhone Duo only, and `scripts/simulator-id` couldn’t read its name.
+
+## Security
+
+If you find a hole, please report it in private. [SECURITY.md](SECURITY.md) says how.
 
 ## Licence
 
