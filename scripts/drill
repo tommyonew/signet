@@ -34,7 +34,8 @@ built=0
         scripts/limit "${BUILD_LIMIT:-600}" swift build --package-path Server --product signet-server
 } >build/drill-build.log 2>&1 || built=$?
 booted=0
-wait "$boot" || booted=$?
+# If the builds kept the Mac too busy for the simulator, it gets another chance now.
+wait "$boot" || scripts/simulator-ready "$id" >>build/boot.log 2>&1 || booted=$?
 [ "$built" -eq 0 ] || fail "a build stopped with $built" build/drill-build.log
 [ "$booted" -eq 0 ] || fail "the simulator did not start ($booted)" build/boot.log
 
