@@ -25,10 +25,11 @@ jobs:
       - run: xcodebuild -version && swift --version
       - name: Download iOS if Xcode misses it, because D8 builds for an iPhone
         continue-on-error: true
+        timeout-minutes: 30
         run: |
-          iphone="$(xcodebuild -showdestinations -project App/Signet.xcodeproj -scheme Signet | grep 'Any iOS Device')"
-          echo "$iphone"
-          if [[ "$iphone" == *"is not installed"* ]]; then xcodebuild -downloadPlatform iOS; fi
+          xcodebuild -showdestinations -project App/Signet.xcodeproj -scheme Signet | tee places.txt
+          if grep 'Any iOS Device' places.txt | grep -q 'is not installed'; then xcodebuild -downloadPlatform iOS; fi
+          rm places.txt
       - name: Start the simulator, before the builds keep the Mac busy
         run: make setup && scripts/simulator-ready "$(scripts/simulator-id "iPhone 17")"
       - run: make test
