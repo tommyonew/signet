@@ -23,8 +23,12 @@ jobs:
         with:
           persist-credentials: false
       - run: xcodebuild -version && swift --version
+      - name: Start the simulator, before the builds keep the Mac busy
+        run: make setup && scripts/simulator-ready "$(scripts/simulator-id "iPhone 17")"
       - run: make test
-      - run: make drill
+      - name: Run make drill, also after a failed test
+        if: success() || failure()
+        run: make drill
       - name: Show the logs
         if: failure() || cancelled()
         run: tail -n 200 build/*.log
