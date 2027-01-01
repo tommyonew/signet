@@ -1,7 +1,5 @@
 # Signet
 
-[![Checks](https://github.com/tommyonew/signet/actions/workflows/checks.yml/badge.svg)](https://github.com/tommyonew/signet/actions/workflows/checks.yml)
-
 Signet is a small iOS sign-in library with a demo app. It proves its security by attacking itself: `make drill` runs eight drills with twelve attacks and shows that each attack is refused.
 
 **Where it stands:** the demo app signs a user in on the page of a test server and keeps the sign-in behind Face ID or Touch ID. A stored sign-in opens with new tokens from the server. The library talks only to a server whose key it knows. It tells the server what it saw on the phone, and the server decides what the phone may do. All twelve attacks are refused: those of D1 to D7 on the simulator, and the one of D8 in the build for an iPhone. D5 and D7 also passed on a real iPhone.
@@ -186,7 +184,7 @@ It is a small Swift program for tests and the demo. It must never face the inter
 
 - Built with Xcode 27.3 (27C47) and Swift 6.4.4.
 - The server and the library’s rules were tested on a Mac with macOS 26.6.2.
-- The app and the drill were tested on the iPhone 17 simulator with iOS 27.3, the one version installed. The app is built for iOS 17 or later, but no earlier version was tested.
+- The app and the drill were tested on the iPhone 17 simulator with iOS 27.3, the one version installed. The app is built for iOS 17 or later. Of the earlier versions, only iOS 27.2 was tried, as the last point here says.
 - The drill list was tested in a debug build on that simulator: a tap on D2, and “Run all”. `make drill` doesn’t use the list. It makes the same attacks in the release build.
 - The Keychain’s lock can’t be tested on the simulator, which doesn’t have one. The app’s own test there shows only that a sign-in is stored, found after a restart, opened with new tokens and deleted.
 - D8 was tested on a release build for an iPhone, unsigned and never installed. D1 to D7 ran in a scrambled and stripped build too, but for the simulator.
@@ -195,7 +193,7 @@ It is a small Swift program for tests and the demo. It must never face the inter
 - **The readings for files, the sandbox and libraries have never seen a jailbroken phone.** On that iPhone they raised no false alarm, and that is all that is shown. A test on the Mac checks which names of libraries count as a known tool’s.
 - D5 also passed on a real iPhone, the same iPhone 11, in the scrambled release build. Two test items were stored with one enrolled face, and both opened with it. After a second face was added, the library’s item was gone, and the control still opened with a face. A new item was then stored and opened. This shows the lock in the phone’s own Keychain with a made-up text, not a sign-in with the server. On an earlier try, the control had stayed closed for a reason that isn’t known, so that try proved nothing. The drill asked for a face only once then, and it asks up to three times now.
 - Nothing else was tested on a real iPhone. The sign-in and the refresh were not.
-- GitHub Actions runs `make test` and `make drill` after every push, on one of GitHub’s Macs with Xcode 27.3 and its newest iPhone 17 simulator. The badge at the top shows how the last run on `main` ended. The very first run stopped before any test: that Mac also has an iOS for the iPhone Duo only, and `scripts/simulator-id` couldn’t read its name.
+- **No checks run on GitHub.** They were tried there three times on January 1, 2027, on a Mac of GitHub’s that is slower than the one used here, with the iPhone 17 simulator and iOS 27.2. In the last run, all twelve attacks were refused and their controls succeeded, and the tests of the server and the library passed. But one test of the app failed: it typed the password before the page was ready for it. So the checks run only on your own Mac, with `make test` and `make drill`.
 
 ## Security
 
